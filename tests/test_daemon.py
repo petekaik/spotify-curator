@@ -218,6 +218,7 @@ def _mood_result(mood, dry_run=True, tracks=3):
         "playlist_name": f"Weekly {mood.capitalize()}",
         "playlist_url": None if dry_run else f"https://open.spotify.com/playlist/{mood}",
         "tracks_count": tracks,
+        "artists": [f"{mood} artist {i}" for i in range(1, 5)],
     }
 
 
@@ -250,6 +251,8 @@ class TestWeeklyDigestWorkflow:
         meta = _read_meta(tmp_path, result)
         assert meta["dry_run"] is True
         assert len(meta["playlists"]) == 6
+        # Criterion 8: each entry carries the artists for the weekly gift message.
+        assert meta["playlists"][0]["artists"] == _mood_result("cheerful")["artists"]
         assert result["report_path"] == str(tmp_path / result["run_id"] / "report.md")
         assert (tmp_path / result["run_id"] / "report.md").exists()
 

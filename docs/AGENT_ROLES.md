@@ -30,6 +30,20 @@ Give Hermes a fine-grained GitHub token for this repo only: Issues and Pull requ
 Contents read/write, Actions read. No Administration or Workflows permission, so it cannot merge
 past branch protection or change CI.
 
+## Weekly gift cron
+
+One-time setup, after the container is running. `--no-agent` delivers the script's stdout verbatim,
+so the curator's own template is the message; an empty stdout sends nothing. `deploy/hermes/` is
+mounted read-only at `/opt/project/deploy/hermes/` (only that directory, so `.env` and the token
+cache stay out of the container).
+
+```bash
+docker exec hermes-spotify-curator sh -c 'mkdir -p ~/.hermes/scripts && cp /opt/project/deploy/hermes/weekly_gift.sh ~/.hermes/scripts/'
+docker exec hermes-spotify-curator hermes cron create "0 9 * * 0" --name weekly-gift --no-agent --script weekly_gift.sh --deliver telegram
+```
+
+Sunday 09:00. Swap `--deliver telegram` for the user's channel (Discord or Signal).
+
 ## Handing work to an Ollama agent
 
 1. Claude (or you) writes a GitHub issue with acceptance criteria.
