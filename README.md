@@ -1,3 +1,5 @@
+# spotify-curator
+
 <p align="center">
   <img src="docs/assets/banner.svg" width="100%" alt="spotify-curator ranking stoner rock artists for a real profile: Slomosa, with 67,078 Last.fm listeners, ranks first; Queens of the Stone Age, with 3.9 million, ranks 13th.">
 </p>
