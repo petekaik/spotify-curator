@@ -38,11 +38,11 @@ mounted read-only at `/opt/project/deploy/hermes/` (only that directory, so `.en
 cache stay out of the container).
 
 ```bash
-docker exec hermes-spotify-curator sh -c 'mkdir -p ~/.hermes/scripts && cp /opt/project/deploy/hermes/weekly_gift.sh ~/.hermes/scripts/'
-docker exec hermes-spotify-curator hermes cron create "0 9 * * 0" --name weekly-gift --no-agent --script weekly_gift.sh --deliver telegram
+docker exec hermes-spotify-curator sh -c 'mkdir -p /opt/data/scripts && cp /opt/project/deploy/hermes/weekly_gift.sh /opt/data/scripts/'
+docker exec hermes-spotify-curator hermes cron create "0 9 * * 0" --name weekly-gift --no-agent --script weekly_gift.sh --deliver discord
 ```
 
-Sunday 09:00. Swap `--deliver telegram` for the user's channel (Discord or Signal).
+Sunday 09:00 local time. Hermes home in the container is `/opt/data`, so scripts go in `/opt/data/scripts`. The digest takes about 3 minutes, longer than the 120 s default script timeout, so `deploy/.env` needs `HERMES_CRON_SCRIPT_TIMEOUT=600`, plus `TZ=Europe/Helsinki` so the schedule is local time. Discord needs `DISCORD_BOT_TOKEN`, `DISCORD_HOME_CHANNEL` and `DISCORD_ALLOWED_USERS`. Test with `hermes cron run <id>`.
 
 ## Handing work to an Ollama agent
 
