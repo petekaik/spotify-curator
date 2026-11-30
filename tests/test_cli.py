@@ -3,6 +3,7 @@
 Uses CliRunner to test commands in isolation, with all Spotify calls mocked.
 """
 
+import logging
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
@@ -10,6 +11,7 @@ from typer.testing import CliRunner
 
 from src.analyzer.types import UserProfile
 from src.cli.main import app
+from src.daemon.gift import render_gift
 
 runner = CliRunner()
 
@@ -332,6 +334,47 @@ class TestDigestCommands:
         assert result.exit_code == 0
         run.assert_called_once_with(dry_run=True)
         assert "/data/reports/r1/report.md" in result.stdout
+
+    def test_digest_gift_prints_only_the_message_to_stdout(self):
+        """Criterion 7: stdout is the gift and nothing else; logs go to stderr."""
+        run = {
+            "run_id": "20261129T090000123456",
+            "playlists": [
+                {
+                    "mood": "calming",
+                    "url": "https://open.spotify.com/playlist/calming",
+                    "artists": ["Ichiko Aoba", "Grouper", "Nala Sinephro"],
+                }
+            ],
+        }
+
+        def fake_run(*, dry_run=False):
+            logger = logging.getLogger("gift-cli-test")
+            logger.propagate = False
+            handler = logging.StreamHandler()  # bound to the captured stderr
+            handler.setFormatter(logging.Formatter("%(message)s"))
+            logger.addHandler(handler)
+            logger.warning("technical detail: dry_run=%s", dry_run)
+            logger.removeHandler(handler)
+            return run
+
+        with patch("src.cli.main.run_weekly_digest", side_effect=fake_run):
+            result = runner.invoke(app, ["digest", "run", "--gift"])
+
+        assert result.exit_code == 0
+        assert result.stdout == render_gift(run) + "\n"
+        assert "20261129T090000123456" not in result.stdout
+        assert "technical detail" in result.stderr
+        assert "technical detail" not in result.stdout
+
+    def test_digest_gift_with_nothing_produced_prints_nothing(self):
+        with patch(
+            "src.cli.main.run_weekly_digest",
+            return_value={"run_id": "r1", "playlists": []},
+        ):
+            result = runner.invoke(app, ["digest", "run", "--gift"])
+        assert result.exit_code == 0
+        assert result.stdout == ""
 
     def test_digest_schedule_starts_blocking_scheduler(self):
         with (

@@ -70,6 +70,8 @@ services:
       - ../skills:/opt/project/skills
       - ../docs:/opt/project/docs
       - ./scripts:/opt/project/scripts
+      # Cron scripts only — keep .env and secrets out of the container
+      - ./hermes:/opt/project/deploy/hermes:ro
 
     # Port mappings
     ports:

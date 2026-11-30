@@ -22,6 +22,7 @@ from rich.table import Table
 
 from src.analyzer.cache import PROFILE_PATH, load_profile, profile_age_hours, profile_exists
 from src.analyzer.profile import ProfileBuilder
+from src.daemon.gift import render_gift
 from src.daemon.scheduler import CuratorScheduler, default_weekly_digest
 from src.daemon.workflow import run_weekly_digest
 from src.discovery.ranking import (
@@ -42,6 +43,7 @@ from src.spotify.auth import (
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    stream=sys.stderr,
 )
 log = logging.getLogger("spotify-curator")
 
@@ -386,9 +388,15 @@ def digest_run(
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Preview without writing playlists to Spotify"
     ),
+    gift: bool = typer.Option(False, "--gift", help="Print only the weekly gift message on stdout"),
 ):
-    """Run the weekly digest once and print the report path."""
+    """Run the weekly digest once and print the report path (--gift: only the gift)."""
     result = run_weekly_digest(dry_run=dry_run)
+    if gift:
+        message = render_gift(result)
+        if message:
+            typer.echo(message)
+        return
     console.print(f"[green]✓ Digest run[/green] {result['run_id']}")
     if result.get("report_path"):
         console.print(f"Report: {result['report_path']}")

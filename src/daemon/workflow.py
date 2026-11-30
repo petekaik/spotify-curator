@@ -40,7 +40,7 @@ class WeeklyReport:
     # Pipeline stats
     profile_refreshed: bool = False
     playlists_generated: int = 0
-    playlists: list[dict] = field(default_factory=list)  # [{mood, name, url, n_tracks}]
+    playlists: list[dict] = field(default_factory=list)  # [{mood, name, url, n_tracks, artists}]
 
     # Sources used
     sources: list[str] = field(default_factory=list)
@@ -176,6 +176,7 @@ def run_weekly_digest(
                     "name": result.get("playlist_name"),
                     "url": result.get("playlist_url"),
                     "n_tracks": result.get("tracks_count", 0),
+                    "artists": result.get("artists", []),
                 }
             )
         report.playlists_generated = len(report.playlists)

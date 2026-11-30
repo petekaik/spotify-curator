@@ -7,6 +7,11 @@ matching section below as a GitHub release.
 ## [Unreleased]
 
 ### Added
+- Weekly gift: `spotify-curator digest run --gift` prints only a warm, template-rendered message
+  (moods, three artists each, Spotify links, a seeded "Start here" pick), or nothing when no
+  playlist was produced. `deploy/hermes/weekly_gift.sh` is the `--no-agent` Hermes cron target, so
+  the message is delivered verbatim with no LLM in the loop. Each `playlists.json` entry now also
+  stores `artists`.
 - Weekly digest (FP-9): `run_weekly_digest` refreshes the profile (skipped on `--dry-run`) and
   builds one playlist per mood through the existing Hermes tools. Each run writes
   `DATA_DIR/reports/<run_id>/playlists.json` and `report.md`; one failing mood is a warning, not a
