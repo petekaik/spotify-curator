@@ -26,7 +26,8 @@ it for "this week's calming picks".
 ```mermaid
 flowchart LR
     S["Your Spotify<br/>top artists + tracks"] --> P["Taste profile<br/>artists + genres"]
-    D["Last.fm · ListenBrainz<br/>MusicBrainz · Reddit"] --> C["Candidates"]
+    D["Last.fm<br/>tag charts"] --> C["Candidates"]
+    X["ListenBrainz · MusicBrainz · Reddit<br/>built and tested, not wired in yet"] -.-> C
     P --> K{"Rank"}
     C --> K
     K --> T["Match on Spotify<br/>2 tracks each"]
@@ -118,18 +119,23 @@ Checked end to end against a real Spotify account on 2026-11-26.
 |---|---|
 | CLI: profile → discover → rank → playlist | ✅ Works live: 30-track private playlist, 15 of 15 artists found on Spotify |
 | Profile genres from Last.fm tags | ✅ Works live: 144 genres from 127 artists |
-| Docker image with Hermes Agent skill (8 tools) | ✅ Builds and imports in CI · ⏳ not yet run against a live agent |
+| Docker image with Hermes Agent skill (8 tools) | ✅ Builds and imports in CI · ✅ Image deployed on my own machine since 2026-11-30, runs the weekly gift script · ⏳ skill tools not yet called by a live agent |
+| Weekly gift (Hermes cron) | ✅ Test run on 2026-11-30 built 6 playlists and the message reached Discord · ⏳ scheduled Sundays 09:00 Europe/Helsinki, first scheduled run 2026-12-06 |
 | ListenBrainz, MusicBrainz, Reddit sources | ✅ Unit-tested · ⏳ not used by `playlist create` yet |
 | Track choice | ✅ Works live: each artist's most-played songs on Last.fm, matched on Spotify by artist ID |
 | MCP server: 8 tools, stdio and HTTP, persistent tuning | ✅ Checked with a real MCP client over stdio and HTTP |
-| Weekly digest daemon (FP-9) | ✅ `spotify-curator digest run` builds a playlist per mood; `digest schedule` runs it Sundays 20:00 |
+| Weekly digest (FP-9) | ✅ `spotify-curator digest run` builds a playlist per mood. The live schedule is the Hermes cron above; `digest schedule` (Sundays 20:00) also exists but is not deployed, and running both would create two sets of playlists |
 | Web UI (FP-8) | 📋 Planned |
 
 ## How it's built
 
 Built with [Claude Code](https://claude.com/claude-code) as co-developer. The agent writes most of
-the code, tests and docs. I set the architecture and backlog priorities, review every change,
-run the live checks and decide what ships. The first build, from an empty repo to OAuth, profile,
+the code, tests and docs. I set the architecture and backlog priorities, run the live checks and
+decide when to release. Since 2026-11-30, every change goes through a pull request that a separate AI reviewer agent
+checks against CI, the evaluation gate and a written claims and style guide. The reviewer merges it
+if it passes and sends it back with reasons if not. This is a hobby project with little business
+risk, so an agent merging is an acceptable gate here; a regulated system would get different gates,
+such as a human approval on every merge. The first build, from an empty repo to OAuth, profile,
 four discovery sources, ranking, playlist builder, CLI and a Docker agent skill with 242 passing
 tests, took one day (2026-07-08).
 
@@ -137,9 +143,11 @@ tests, took one day (2026-07-08).
 flowchart LR
     I["Issue<br/>(Feature form:<br/>story, criteria, WSJF)"] --> B[Ranked backlog<br/>docs/FP_PLAN.md]
     B --> D["Agent builds it<br/>test first, per CLAUDE.md"]
-    D --> PR[Pull request<br/>template + @claude review]
+    D --> PR[Pull request<br/>template]
     PR --> G{CI gates}
-    G -->|pass| M[main]
+    G -->|pass| R{"Reviewer agent<br/>claims + style guide"}
+    R -->|merges| M[main]
+    R -->|sends back| D
     M --> RL[Tag vX.Y.Z →<br/>GitHub release<br/>from CHANGELOG]
     G -->|fail| D
 ```
@@ -149,9 +157,9 @@ flowchart LR
 | **Requirements** | [Feature issue form](.github/ISSUE_TEMPLATE/feature.yml) with user story, testable acceptance criteria and WSJF score (business value ÷ time) → [FP backlog](docs/FP_PLAN.md) |
 | **Design** | [Architecture](docs/ARCHITECTURE.md), design notes per FP; agent rules in [CLAUDE.md](CLAUDE.md) |
 | **Development** | Test first; tests never call real APIs (mocks and [vcrpy](https://vcrpy.readthedocs.io) cassettes); `pre-commit` runs ruff and a secret scan |
-| **QA** | [CI](.github/workflows/ci.yml): ruff lint and format, 246 tests on Python 3.12 and 3.13, coverage gate 80% (84% today), live end-to-end check before release |
+| **QA** | [CI](.github/workflows/ci.yml): ruff lint and format, the full test suite on Python 3.12 and 3.13, coverage gate 80% (84% today), live end-to-end check before release |
 | **Evaluation** | [Ranker harness](evals/REPORT.md): the real ranker on frozen real data, four quality metrics gated against a baseline, and checks that each tuning knob does what it claims |
-| **Review** | [PR template](.github/PULL_REQUEST_TEMPLATE.md) records what the agent did and what a human decided; [Claude Code](.github/workflows/claude.yml) on demand: `@claude review` on a PR, or `@claude` in an issue to delegate work (Haiku, to keep usage low) |
+| **Review** | Every PR is reviewed and merged by a separate AI reviewer agent, or sent back with reasons; the [PR template](.github/PULL_REQUEST_TEMPLATE.md) records what the agent did and what a human decided; [Claude Code](.github/workflows/claude.yml) on demand: `@claude review` on a PR, or `@claude` in an issue to delegate work (Haiku, to keep usage low) |
 | **Security** | [CodeQL](.github/workflows/codeql.yml) weekly and on PRs, [Dependabot](.github/dependabot.yml) for pip, Actions and the Docker base image, no secrets in git |
 | **Ops** | Docker image built and smoke-tested in CI; headless OAuth via a host-side script; config through one module ([src/config.py](src/config.py)) |
 | **Release** | [Keep a Changelog](CHANGELOG.md); pushing a `vX.Y.Z` tag publishes the notes as a [GitHub release](.github/workflows/release.yml) |
@@ -171,7 +179,7 @@ new endpoints directly.
 | Change | What this project does |
 |---|---|
 | `artist.popularity` and `artist.genres` gone | Popularity from Last.fm listener counts; genres from Last.fm top tags |
-| `GET /artists/{id}/top-tracks` removed | Tracks taken from the artist's albums (see Status) |
+| `GET /artists/{id}/top-tracks` removed | Last.fm play counts pick the artist's best-known songs; Spotify search finds them by artist ID, and the artist's album tracks fill any gap |
 | Search `limit` capped at 10 | Searches 5 results and keeps the exact name match |
 | New `POST /playlists/{id}/items`, `PUT /me/library` | Used directly, with the JSON body sent as `payload=` |
 
@@ -191,7 +199,7 @@ src/
 skills/           Hermes skill definition and references
 deploy/           Dockerfile, compose, host-side OAuth script
 docs/             backlog, architecture, v0.2 plan
-tests/            280 tests, fixtures and cassettes
+tests/            tests, fixtures and cassettes
 ```
 
 ## License

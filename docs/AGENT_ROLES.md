@@ -1,13 +1,17 @@
 # Agent roles
 
-Bulk work runs on Ollama-backed agents; Claude reviews and steers.
+Bulk work runs on Ollama-backed agents; Claude reviews, steers and merges.
 
 | Role | Agent | Model | Does |
 |------|-------|-------|------|
 | Curator + DevOps | Hermes (`ollama launch hermes`) | `deepseek-v4.1-flash:1017-cloud` | Runs playlists, watches health/CI, restarts, files `ops` issues, opens small fix PRs ([skill](../skills/curator-devops/SKILL.md)) |
 | Feature dev | Claude Code on Ollama (`ollama launch claude`) | `deepseek-v4.1-flash:1017-cloud` or `kimi-k3:cloud` | Implements FP issues in its own worktree, opens PRs |
 | Review + steering | Claude (`@claude review` on a PR, or a Claude Code session) | Claude | Reviews PRs, writes issues/acceptance criteria, takes over where the Ollama agent stalls |
-| Merge, release | Human | - | Merges PRs, pushes tags |
+| Merge | Reviewer agent (a separate Claude project) | Claude | Reviews each PR against CI, the evaluation gate and a written claims and style guide; merges it if it passes, or sends it back with reasons |
+| Priorities, release | Human | - | Sets the backlog order and architecture, runs live checks, decides when to release |
+
+This is a hobby project with little business risk, so an agent merging is an acceptable gate.
+A regulated system would get different gates, such as a human approval on every merge.
 
 ## Setup
 
