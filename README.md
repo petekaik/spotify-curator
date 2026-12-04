@@ -119,7 +119,7 @@ Checked end to end against a real Spotify account on 2026-11-26.
 |---|---|
 | CLI: profile → discover → rank → playlist | ✅ Works live: 30-track private playlist, 15 of 15 artists found on Spotify |
 | Profile genres from Last.fm tags | ✅ Works live: 144 genres from 127 artists |
-| Docker image with Hermes Agent skill (8 tools) | ✅ Builds and imports in CI · ✅ Deployed on a home server since 2026-11-30, running the weekly gift |
+| Docker image with Hermes Agent skill (8 tools) | ✅ Builds and imports in CI · ✅ Image deployed on my own machine since 2026-11-30, runs the weekly gift script · ⏳ skill tools not yet called by a live agent |
 | Weekly gift (Hermes cron) | ✅ Test run on 2026-11-30 built 6 playlists and the message reached Discord · ⏳ scheduled Sundays 09:00 Europe/Helsinki, first scheduled run 2026-12-06 |
 | ListenBrainz, MusicBrainz, Reddit sources | ✅ Unit-tested · ⏳ not used by `playlist create` yet |
 | Track choice | ✅ Works live: each artist's most-played songs on Last.fm, matched on Spotify by artist ID |
@@ -131,7 +131,7 @@ Checked end to end against a real Spotify account on 2026-11-26.
 
 Built with [Claude Code](https://claude.com/claude-code) as co-developer. The agent writes most of
 the code, tests and docs. I set the architecture and backlog priorities, run the live checks and
-decide when to release. Every change goes through a pull request that a separate AI reviewer agent
+decide when to release. Since 2026-11-30, every change goes through a pull request that a separate AI reviewer agent
 checks against CI, the evaluation gate and a written claims and style guide. The reviewer merges it
 if it passes and sends it back with reasons if not. This is a hobby project with little business
 risk, so an agent merging is an acceptable gate here; a regulated system would get different gates,
