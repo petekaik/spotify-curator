@@ -179,7 +179,7 @@ footer a { color: var(--ink); }
     <h2 id="what">What it does</h2>
     <ul class="flow">
       <li>Builds a taste profile from your Spotify top artists and tracks, with genres from Last.fm tags.</li>
-      <li>Collects candidates from Last.fm, ListenBrainz, MusicBrainz and Reddit, then ranks them for taste fit and how little known they are.</li>
+      <li>Collects candidates from Last.fm tag charts, then ranks them for taste fit and how little known they are. ListenBrainz, MusicBrainz and Reddit sources are built and tested, but do not feed playlists yet.</li>
       <li>Writes one playlist per mood to Spotify; tuning and runs are available from a CLI, a Hermes agent skill and an MCP server.</li>
       <li>Known limit: a geography tag such as "finnish" does not yet move the ranking <a class="src" href="https://github.com/petekaik/spotify-curator/blob/50fbd179268958f1cbd3d98bb9529dafab2ccd54/evals/REPORT.md?plain=1#L28">Source</a>.</li>
       <li>Tests must cover at least 80% of the code for CI to pass <a class="src" href="https://github.com/petekaik/spotify-curator/blob/50fbd179268958f1cbd3d98bb9529dafab2ccd54/pyproject.toml#L76">Source</a>.</li>
