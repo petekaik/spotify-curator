@@ -18,3 +18,9 @@ updates:
     directory: /deploy
     schedule:
       interval: monthly
+    ignore:
+      # CI tests Python 3.12 and 3.13 only. Newer images can lack wheels the build needs
+      # (3.15-slim had no pydantic-core wheel and no C linker, see PR #15). Raise this
+      # when CI adds the version.
+      - dependency-name: python
+        versions: [">=3.14"]
