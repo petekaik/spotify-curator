@@ -6,6 +6,8 @@ matching section below as a GitHub release.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
 ### Added
 - Weekly gift: `spotify-curator digest run --gift` prints only a warm, template-rendered message
   (moods, three artists each, Spotify links, a seeded "Start here" pick), or nothing when no
@@ -93,7 +95,8 @@ matching section below as a GitHub release.
 - Playlist builder with no two consecutive tracks by the same artist (FP-5).
 - Typer CLI: `auth`, `status`, `profile`, `discover`, `playlist` (FP-6).
 
-[Unreleased]: https://github.com/petekaik/spotify-curator/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/petekaik/spotify-curator/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/petekaik/spotify-curator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/petekaik/spotify-curator/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/petekaik/spotify-curator/releases/tag/v0.2.0
 [0.1.0]: https://github.com/petekaik/spotify-curator/tree/fb0286b
