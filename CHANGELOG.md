@@ -6,6 +6,14 @@ matching section below as a GitHub release.
 
 ## [Unreleased]
 
+### Fixed
+- `digest run` (and so `deploy/hermes/weekly_gift.sh`) exits non-zero with a `FAILED: generated
+  N of M playlists` line when a non-dry run builds fewer playlists than moods, instead of
+  reporting success on an empty gift (issue #23).
+- Credential values (`api_key`, `token`, `secret`, …) are redacted from exception text before it
+  reaches warnings, `playlists.json`, `report.md` or the logs, so a failing Last.fm URL no longer
+  leaks the API key (issue #23).
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

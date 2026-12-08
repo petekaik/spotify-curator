@@ -397,6 +397,73 @@ class TestWeeklyDigestWorkflow:
             r2 = run_weekly_digest(report_dir=tmp_path, dry_run=True)
         assert r1["run_id"] != r2["run_id"]
 
+    def test_fewer_than_expected_playlists_marks_run_not_ok(self, tmp_path):
+        """Issue #23: a partial run must be distinguishable from a full one."""
+
+        def fake_mood(mood, dry_run=False):
+            if mood == "focus":
+                return {"error": "lastfm_403", "details": "Forbidden"}
+            return _mood_result(mood, dry_run)
+
+        with (
+            patch(
+                "src.daemon.workflow.spotify_curator_refresh_profile",
+                return_value={"success": True},
+            ),
+            patch(
+                "src.daemon.workflow.spotify_curator_generate_mood",
+                side_effect=fake_mood,
+            ),
+        ):
+            result = run_weekly_digest(report_dir=tmp_path)
+
+        assert result["ok"] is False
+        assert result["expected_playlists"] == len(VALID_MOODS)
+        assert result["playlists_generated"] == len(VALID_MOODS) - 1
+
+    def test_secret_query_params_are_redacted_from_reports(self, tmp_path):
+        """Issue #23: the failing Last.fm URL carries api_key= into reports."""
+        leaked = "LASTFM_API_KEY_VALUE"
+
+        def fake_mood(mood, dry_run=False):
+            raise RuntimeError(
+                "403 Client Error for url: "
+                f"https://ws.audioscrobbler.com/2.0/?method=tag.getTopArtists"
+                f"&api_key={leaked}&format=json"
+            )
+
+        with patch(
+            "src.daemon.workflow.spotify_curator_generate_mood",
+            side_effect=fake_mood,
+        ):
+            result = run_weekly_digest(report_dir=tmp_path, dry_run=True)
+
+        run_dir = tmp_path / result["run_id"]
+        assert leaked not in " ".join(result["warnings"])
+        assert leaked not in (run_dir / "playlists.json").read_text()
+        assert leaked not in (run_dir / "report.md").read_text()
+        assert "[REDACTED]" in result["warnings"][0]
+
+    def test_fatal_error_is_logged_redacted(self, tmp_path, caplog):
+        """Issue #23: credentials must not reach the logs either."""
+        leaked = "LOG_API_KEY_VALUE"
+        caplog.set_level("ERROR")
+        with (
+            patch(
+                "src.daemon.workflow.spotify_curator_generate_mood",
+                side_effect=_mood_result,
+            ),
+            patch(
+                "src.daemon.workflow.json.dumps",
+                side_effect=RuntimeError(f"boom api_key={leaked}"),
+            ),
+        ):
+            result = run_weekly_digest(report_dir=tmp_path, dry_run=True)
+
+        assert leaked not in caplog.text
+        assert leaked not in " ".join(result["errors"])
+        assert "[REDACTED]" in caplog.text
+
 
 # ────────────────────────────────────────────────────────────
 # IPC (file-based command queue)

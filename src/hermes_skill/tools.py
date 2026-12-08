@@ -22,11 +22,22 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from datetime import datetime
 from typing import Any
 
 log = logging.getLogger(__name__)
+
+# Credential values show up in requests' HTTPError text (the failing URL carries
+# the query string), which then reaches warnings, playlists.json, report.md and logs.
+_SECRET_NAMES = ("api_key", "access_token", "refresh_token", "token", "secret")
+_SECRET_PARAM = re.compile(r"(?i)(" + "|".join(_SECRET_NAMES) + r"=)[^&\s'\"]+")  # secretscan:ignore  # fmt: skip
+
+
+def _redact(text: object) -> str:
+    """Strip credential values from text before it is stored, logged or reported."""
+    return _SECRET_PARAM.sub(r"\1[REDACTED]", str(text))
 
 
 # Lazy imports to avoid loading the whole package on Hermes startup
@@ -109,8 +120,8 @@ def spotify_curator_status() -> dict[str, Any]:
             "tools_healthy": authenticated and lastfm_configured,
         }
     except Exception as e:
-        log.exception("status check failed")
-        return {"error": "status_check_failed", "details": str(e)}
+        log.error("status check failed: %s", _redact(e))
+        return {"error": "status_check_failed", "details": _redact(e)}
 
 
 # ────────────────────────────────────────────────────────────
@@ -159,8 +170,8 @@ def spotify_curator_refresh_profile(
             "duration_seconds": round(duration, 1),
         }
     except Exception as e:
-        log.exception("refresh_profile failed")
-        return {"error": "profile_build_failed", "details": str(e)}
+        log.error("refresh_profile failed: %s", _redact(e))
+        return {"error": "profile_build_failed", "details": _redact(e)}
 
 
 # ────────────────────────────────────────────────────────────
@@ -233,8 +244,8 @@ def spotify_curator_discover(
             ],
         }
     except Exception as e:
-        log.exception("discover failed")
-        return {"error": "discover_failed", "details": str(e)}
+        log.error("discover failed: %s", _redact(e))
+        return {"error": "discover_failed", "details": _redact(e)}
 
 
 # ────────────────────────────────────────────────────────────
@@ -339,8 +350,8 @@ def spotify_curator_generate_mood(
             ),
         }
     except Exception as e:
-        log.exception("generate_mood failed")
-        return {"error": "generate_mood_failed", "details": str(e)}
+        log.error("generate_mood failed: %s", _redact(e))
+        return {"error": "generate_mood_failed", "details": _redact(e)}
 
 
 # ────────────────────────────────────────────────────────────
@@ -403,8 +414,8 @@ def spotify_curator_generate_weekly(
             "duration_seconds": None,  # could track this
         }
     except Exception as e:
-        log.exception("generate_weekly failed")
-        return {"error": "generate_weekly_failed", "details": str(e)}
+        log.error("generate_weekly failed: %s", _redact(e))
+        return {"error": "generate_weekly_failed", "details": _redact(e)}
 
 
 # ────────────────────────────────────────────────────────────
@@ -463,8 +474,8 @@ def spotify_curator_get_reports(
                 continue
         return {"runs": runs}
     except Exception as e:
-        log.exception("get_reports failed")
-        return {"error": "get_reports_failed", "details": str(e)}
+        log.error("get_reports failed: %s", _redact(e))
+        return {"error": "get_reports_failed", "details": _redact(e)}
 
 
 # ────────────────────────────────────────────────────────────
