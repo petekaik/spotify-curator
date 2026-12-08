@@ -63,7 +63,7 @@ Project root (../) bind-mounted to /opt/project/
 # 1. Configure env
 cd deploy   # from the repo root
 cp .env.example .env
-nano .env  # Fill in SPOTIPY_CLIENT_ID, SPOTIPY_CLIENT_SECRET, LASTFM_API_KEY, OPENROUTER_API_KEY
+nano .env  # Fill in SPOTIPY_CLIENT_ID, SPOTIPY_CLIENT_SECRET, OPENROUTER_API_KEY (LISTENBRAINZ_TOKEN optional)
 
 # 2. Run OAuth flow on host (one-time)
 ./scripts/auth_on_host.sh

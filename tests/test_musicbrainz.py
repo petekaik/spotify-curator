@@ -1,6 +1,10 @@
 """Unit tests for MusicBrainz client (FP-3b)."""
 
 from unittest.mock import patch
+from urllib.error import HTTPError
+
+import musicbrainzngs
+import pytest
 
 from src.discovery.sources.musicbrainz import (
     MusicBrainzArtist,
@@ -319,3 +323,130 @@ class TestUserAgent:
             "0.2.0",
             "https://github.com/petekaik/spotify-curator",
         )
+
+
+# ────────────────────────────────────────────────────────────
+# Retry on 503 / network errors
+# ────────────────────────────────────────────────────────────
+
+
+class TestRetry:
+    def test_retries_then_succeeds_with_backoff(self, tmp_path):
+        client = MusicBrainzClient(cache_dir=tmp_path)
+        ok = {"artist": {"id": "mbid-ok", "name": "Low"}}
+        with (
+            patch(
+                "src.discovery.sources.musicbrainz.musicbrainzngs.get_artist_by_id",
+                side_effect=[
+                    musicbrainzngs.NetworkError("503"),
+                    musicbrainzngs.NetworkError("503"),
+                    ok,
+                ],
+            ) as call,
+            patch("src.discovery.sources.musicbrainz.time.sleep") as sleep,
+        ):
+            result = client._call("get_artist_by_id", "mbid-ok", includes=["tags"])
+
+        assert result["artist"]["name"] == "Low"
+        assert call.call_count == 3
+        assert [c.args[0] for c in sleep.call_args_list] == [2, 4]
+
+    def test_gives_up_after_three_failures(self, tmp_path):
+        client = MusicBrainzClient(cache_dir=tmp_path)
+        with (
+            patch(
+                "src.discovery.sources.musicbrainz.musicbrainzngs.get_artist_by_id",
+                side_effect=musicbrainzngs.NetworkError("503"),
+            ) as call,
+            patch("src.discovery.sources.musicbrainz.time.sleep"),
+            pytest.raises(musicbrainzngs.WebServiceError),
+        ):
+            client._call("get_artist_by_id", "mbid-down")
+        assert call.call_count == 3
+
+    def test_does_not_retry_not_found(self, tmp_path):
+        client = MusicBrainzClient(cache_dir=tmp_path)
+        not_found = musicbrainzngs.ResponseError(cause=HTTPError("u", 404, "Not Found", {}, None))
+        with (
+            patch(
+                "src.discovery.sources.musicbrainz.musicbrainzngs.get_artist_by_id",
+                side_effect=not_found,
+            ) as call,
+            patch("src.discovery.sources.musicbrainz.time.sleep") as sleep,
+            pytest.raises(musicbrainzngs.ResponseError),
+        ):
+            client._call("get_artist_by_id", "mbid-missing")
+        assert call.call_count == 1
+        sleep.assert_not_called()
+
+    def test_retries_busy_503_response(self, tmp_path):
+        client = MusicBrainzClient(cache_dir=tmp_path)
+        busy = musicbrainzngs.ResponseError(cause=HTTPError("u", 503, "Busy", {}, None))
+        ok = {"artist": {"id": "mbid-ok", "name": "Low"}}
+        with (
+            patch(
+                "src.discovery.sources.musicbrainz.musicbrainzngs.get_artist_by_id",
+                side_effect=[busy, ok],
+            ) as call,
+            patch("src.discovery.sources.musicbrainz.time.sleep"),
+        ):
+            client._call("get_artist_by_id", "mbid-ok")
+        assert call.call_count == 2
+
+
+# ────────────────────────────────────────────────────────────
+# New helpers used by discovery
+# ────────────────────────────────────────────────────────────
+
+
+class TestDiscoveryHelpers:
+    def test_get_recording_artist_returns_name_and_mbid(self, tmp_path):
+        client = MusicBrainzClient(cache_dir=tmp_path)
+        response = {
+            "recording": {
+                "artist-credit": [
+                    {"artist": {"id": "artist-1", "name": "Low"}},
+                ]
+            }
+        }
+        with patch(
+            "src.discovery.sources.musicbrainz.musicbrainzngs.get_recording_by_id",
+            return_value=response,
+        ):
+            assert client.get_recording_artist("recording-1") == ("Low", "artist-1")
+
+    def test_get_recording_artist_returns_none_without_credits(self, tmp_path):
+        client = MusicBrainzClient(cache_dir=tmp_path)
+        with patch(
+            "src.discovery.sources.musicbrainz.musicbrainzngs.get_recording_by_id",
+            return_value={"recording": {}},
+        ):
+            assert client.get_recording_artist("recording-1") is None
+
+    def test_get_tags_by_name_reads_tags_from_search_result(self, tmp_path):
+        client = MusicBrainzClient(cache_dir=tmp_path)
+        response = {
+            "artist-list": [
+                {
+                    "id": "artist-1",
+                    "name": "Low",
+                    "tag-list": [
+                        {"name": "slowcore", "count": 9},
+                        {"name": "indie rock", "count": 3},
+                    ],
+                }
+            ]
+        }
+        with patch(
+            "src.discovery.sources.musicbrainz.musicbrainzngs.search_artists",
+            return_value=response,
+        ):
+            assert client.get_tags_by_name("Low") == ["slowcore", "indie rock"]
+
+    def test_get_tags_by_name_with_no_match_returns_empty(self, tmp_path):
+        client = MusicBrainzClient(cache_dir=tmp_path)
+        with patch(
+            "src.discovery.sources.musicbrainz.musicbrainzngs.search_artists",
+            return_value={"artist-list": []},
+        ):
+            assert client.get_tags_by_name("Nobody") == []

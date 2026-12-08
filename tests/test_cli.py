@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from src.analyzer.types import UserProfile
 from src.cli.main import app
 from src.daemon.gift import render_gift
+from src.discovery.ranking import Candidate
 
 runner = CliRunner()
 
@@ -136,65 +137,47 @@ class TestProfileShow:
 # ────────────────────────────────────────────────────────────
 
 
-class TestDiscoverLastfm:
-    def test_no_api_key(self):
-        with patch("src.cli.main.LastfmClient") as MockClient:
-            instance = MockClient.return_value
-            instance._api_key = ""
-            result = runner.invoke(app, ["discover", "lastfm", "--tag", "indie"])
-        assert result.exit_code == 1
-        assert "LASTFM_API_KEY" in result.stdout
-
+class TestDiscoverTag:
     def test_no_results(self):
-        with (
-            patch("src.cli.main.LastfmClient") as MockClient,
-            patch("src.cli.main.is_authenticated", return_value=True),
-        ):
-            instance = MockClient.return_value
-            instance._api_key = "fake"
-            instance.tag_get_top_artists.return_value = []
-            result = runner.invoke(app, ["discover", "lastfm", "--tag", "empty"])
+        with patch("src.cli.main.candidates_for_tag", return_value=[]):
+            result = runner.invoke(app, ["discover", "tag", "--tag", "empty"])
         assert result.exit_code == 1
         assert "No artists found" in result.stdout
 
     def test_no_ranking_just_lists(self):
-        """If --no-rank, just show raw list without needing profile."""
-        from src.discovery.sources.lastfm import LastfmArtist
-
-        with patch("src.cli.main.LastfmClient") as MockClient:
-            instance = MockClient.return_value
-            instance._api_key = "fake"
-            instance.tag_get_top_artists.return_value = [
-                LastfmArtist(name="Artist 1", listeners=1000, mbid="m1"),
-                LastfmArtist(name="Artist 2", listeners=2000, mbid="m2"),
-            ]
-            result = runner.invoke(app, ["discover", "lastfm", "--tag", "indie", "--no-rank"])
+        """If --no-rank, just show the raw list without needing a profile."""
+        with patch(
+            "src.cli.main.candidates_for_tag",
+            return_value=[
+                Candidate(name="Artist 1", listeners=1000, mbid="m1"),
+                Candidate(name="Artist 2", listeners=2000, mbid="m2"),
+            ],
+        ):
+            result = runner.invoke(app, ["discover", "tag", "--tag", "indie", "--no-rank"])
         assert result.exit_code == 0
         assert "Artist 1" in result.stdout
         assert "Artist 2" in result.stdout
 
     def test_with_ranking(self):
-        from src.discovery.sources.lastfm import LastfmArtist
-
         profile = UserProfile(
             user_id="u1",
             updated_at=datetime.now(),
             genre_weights={"indie rock": 1.0},
         )
         with (
-            patch("src.cli.main.LastfmClient") as MockClient,
+            patch(
+                "src.cli.main.candidates_for_tag",
+                return_value=[
+                    Candidate(
+                        name="Matching Artist", listeners=5000, mbid="m1", tags=["indie rock"]
+                    ),
+                    Candidate(name="Wrong Genre", listeners=3000, mbid="m2", tags=["country"]),
+                ],
+            ),
             patch("src.cli.main.profile_exists", return_value=True),
             patch("src.cli.main.load_profile", return_value=profile),
         ):
-            instance = MockClient.return_value
-            instance._api_key = "fake"
-            instance.tag_get_top_artists.return_value = [
-                LastfmArtist(
-                    name="Matching Artist", listeners=5000, mbid="m1", tags=["indie rock"]
-                ),
-                LastfmArtist(name="Wrong Genre", listeners=3000, mbid="m2", tags=["country"]),
-            ]
-            result = runner.invoke(app, ["discover", "lastfm", "--tag", "indie rock"])
+            result = runner.invoke(app, ["discover", "tag", "--tag", "indie rock"])
         assert result.exit_code == 0
         assert "Matching Artist" in result.stdout
 
@@ -220,7 +203,7 @@ class TestDiscoverListenbrainz:
 
 
 class TestPlaylistCreate:
-    def test_no_lastfm_key(self):
+    def test_no_candidates_exits(self):
         with (
             patch("src.cli.main._get_api"),
             patch("src.cli.main.profile_exists", return_value=True),
@@ -228,16 +211,13 @@ class TestPlaylistCreate:
                 "src.cli.main.load_profile",
                 return_value=UserProfile(user_id="u1", updated_at=datetime.now()),
             ),
-            patch("src.cli.main.LastfmClient") as MockClient,
+            patch("src.cli.main.candidates_for_tag", return_value=[]),
         ):
-            instance = MockClient.return_value
-            instance._api_key = ""
             result = runner.invoke(app, ["playlist", "create", "Test"])
         assert result.exit_code == 1
-        assert "LASTFM_API_KEY" in result.stdout
+        assert "No artists found" in result.stdout
 
     def test_dry_run_skips_spotify_write(self):
-        from src.discovery.sources.lastfm import LastfmArtist
         from src.playlist.builder import BuiltPlaylist
 
         profile = UserProfile(
@@ -255,14 +235,16 @@ class TestPlaylistCreate:
             patch("src.cli.main._get_api"),
             patch("src.cli.main.profile_exists", return_value=True),
             patch("src.cli.main.load_profile", return_value=profile),
-            patch("src.cli.main.LastfmClient") as MockClient,
+            patch(
+                "src.cli.main.candidates_for_tag",
+                return_value=[
+                    Candidate(
+                        name="A1", listeners=1000, mbid="m1", genres=["indie"], tags=["indie"]
+                    ),
+                ],
+            ),
             patch("src.cli.main.PlaylistBuilder") as MockBuilder,
         ):
-            lfm_instance = MockClient.return_value
-            lfm_instance._api_key = "fake"
-            lfm_instance.tag_get_top_artists.return_value = [
-                LastfmArtist(name="A1", listeners=1000, mbid="m1", tags=["indie"]),
-            ]
             builder_instance = MockBuilder.return_value
             builder_instance.build.return_value = mock_playlist
             result = runner.invoke(
@@ -280,7 +262,6 @@ class TestPlaylistCreate:
         assert "dry-run" in result.stdout.lower()
 
     def test_full_flow_writes_to_spotify(self):
-        from src.discovery.sources.lastfm import LastfmArtist
         from src.playlist.builder import BuiltPlaylist, PlaylistTrack
 
         profile = UserProfile(
@@ -300,14 +281,16 @@ class TestPlaylistCreate:
             patch("src.cli.main._get_api"),
             patch("src.cli.main.profile_exists", return_value=True),
             patch("src.cli.main.load_profile", return_value=profile),
-            patch("src.cli.main.LastfmClient") as MockClient,
+            patch(
+                "src.cli.main.candidates_for_tag",
+                return_value=[
+                    Candidate(
+                        name="A1", listeners=1000, mbid="m1", genres=["indie"], tags=["indie"]
+                    ),
+                ],
+            ),
             patch("src.cli.main.PlaylistBuilder") as MockBuilder,
         ):
-            lfm_instance = MockClient.return_value
-            lfm_instance._api_key = "fake"
-            lfm_instance.tag_get_top_artists.return_value = [
-                LastfmArtist(name="A1", listeners=1000, mbid="m1", tags=["indie"]),
-            ]
             builder_instance = MockBuilder.return_value
             builder_instance.build.return_value = mock_playlist
             written = BuiltPlaylist(

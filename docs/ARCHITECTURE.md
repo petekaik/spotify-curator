@@ -44,7 +44,7 @@ The system should err toward "more obscure" when uncertain.
 - **Host:** macOS 26.5.1 (Tahoe), Apple M1
 - **Python:** 3.12.3 (system)
 - **Libraries:** spotipy 2.26, pytest 9.1, pytest-mock 3.15
-- **APIs:** Spotify Web API (auth + write), Last.fm API (discovery), MusicBrainz (genre fallback)
+- **APIs:** Spotify Web API (auth + write), ListenBrainz (discovery + top tracks), MusicBrainz (tags), Deezer (keyless top-tracks fallback)
 - **Storage:** Parquet via pyarrow, JSON fallback for small data
 - **CLI:** Typer + Rich
 
@@ -72,9 +72,9 @@ spotify-curator/
 │   │   └── cache.py                  # Parquet persistence
 │   ├── discovery/                    # artist discovery
 │   │   ├── sources/
-│   │   │   ├── lastfm.py             # Last.fm tag-based search
-│   │   │   ├── musicbrainz.py        # MusicBrainz genre data
-│   │   │   └── similar_artists.py    # Last.fm similar-artist graph
+│   │   │   ├── listenbrainz.py       # ListenBrainz tag radio, popularity, top tracks
+│   │   │   ├── musicbrainz.py        # MusicBrainz tags + artist data
+│   │   │   ├── deezer.py            # keyless top-tracks fallback
 │   │   ├── ranking.py                # score formula
 │   │   └── filters.py                # dedup, blacklist
 │   ├── playlist/                     # playlist construction
@@ -164,8 +164,8 @@ spotify-curator/
   long_term:   0.2   # foundational taste
   ```
 - **Genre aggregation:** use artist.genres (still available even with popularity
-  removed; spotipy returns [] for many artists, so we'll cross-reference with
-  Last.fm tags in FP-3)
+  removed; spotipy returns [] for many artists, so we cross-reference with
+  MusicBrainz tags in FP-3)
 - **Persistence:** Parquet file at `~/.spotify-curator/profile.parquet`
 
 ### 3.4 Audio features (`src/analyzer/features.py`)
@@ -173,7 +173,7 @@ spotify-curator/
 - **Responsibility:** aggregate track-level audio features
 - **Sources:**
   - Spotify's `audio-features` endpoint (DEPRECATED but still works as of 2026-07)
-  - Fallback: Last.fm `track.getInfo` for some metadata
+  - Fallback: none (audio features are optional and often empty)
 - **Output:** centroid of (tempo, energy, valence, danceability, acousticness)
 - **Use:** "nouseva artisti" should match the user's overall feature profile
 
@@ -185,19 +185,18 @@ covering a different signal:
 
 | Source | Signal | Endpoint | Why |
 |---|---|---|---|
-| **Last.fm** | Emerging by tag + scrobbles | `tag.getTopArtists?period=6month` | Real listening data, filters by recency |
-| **Last.fm** | Similar artists | `artist.getSimilar` | "If you like X, try Y" |
+| **ListenBrainz** | Emerging by tag + listeners | `lb-radio/tags`, `popularity/artist` | Real listening data on the ListenBrainz scale |
+| **Deezer** | Keyless top tracks | `search/artist`, `artist/{id}/top` | Fallback when no ListenBrainz token is set |
 | **MusicBrainz** | Genre + relations | `/ws/2/artist?query=...` | Best genre taxonomy, free, no auth |
 | **ListenBrainz Labs** | ML-similar artists | `labs.api.listenbrainz.org/similar-artists` | Algorithm-discovered similarities, no Spotify bias |
 | **Bandcamp** | Indie + small labels | tag pages, daily charts | Where indie/underground actually releases first |
 | **r/indieheads** | Community discovery | Reddit JSON API | Real humans sharing, voting; reflects actual taste |
 
-#### 3.5.1 Last.fm (`lastfm.py`) — primary
+#### 3.5.1 ListenBrainz (`listenbrainz.py`) — primary
 
-- `tag.getTopArtists(period='6month')` filtered by listener count < 50k
-- `artist.getInfo` for scrobble counts and bio
-- `artist.getSimilar(seed=...)` for similarity graph expansion
-- Requires `LASTFM_API_KEY` in `.env`
+- `lb-radio/tags` for recordings in a tag's popularity band (keyless)
+- `popularity/artist` for unique listeners and total listens
+- `popularity/top-recordings-for-artist` for top tracks (needs `LISTENBRAINZ_TOKEN`; without it Deezer, then Spotify albums, fill in)
 
 #### 3.5.2 MusicBrainz (`musicbrainz.py`) — secondary
 
@@ -236,7 +235,7 @@ covering a different signal:
 #### 3.5.6 Similar-artist graph (`similar_artists.py`)
 
 - Seed with user's top-50 artists
-- For each seed, get similar-artists from Last.fm AND ListenBrainz
+- For each seed, get similar-artists from ListenBrainz and MusicBrainz
 - Combine with weighted overlap (artist in both = higher signal)
 - Filter out artists already in user's top-list
 
@@ -247,7 +246,7 @@ with the other sources to confirm:
 
 ```
 artist_emerging_score = (
-    lastfm_scrobble_growth      # how fast scrobbles grow week-over-week
+    listenbrainz_listeners      # how small the ListenBrainz audience is
   + listenbrainz_similarity    # 0-1 score from ML
   + bandcamp_followers_low     # low count = emerging
   + reddit_mentions_recent     # mentions in last 30 days
@@ -263,7 +262,7 @@ artists that any single source might leak through.
 ```
 artist_score = (
     0.40 * genre_match_score      # cosine sim with profile.genre_weights
-  + 0.25 * emerging_score         # Last.fm scrobble growth + album count
+  + 0.25 * emerging_score         # ListenBrainz listener scarcity + album count
   + 0.20 * feature_match_score    # audio features centroid distance
   + 0.10 * discovery_potential    # fewest albums = newest
   + 0.05 * geo_bonus              # local/regional scene bonus
@@ -302,7 +301,7 @@ spotify-curator playlist sync <id>      # update existing (FP-7+)
 |---|---|---|
 | Language | Python 3.12 | Same ecosystem as Clairvoyant-Optics, mature ML/data libs |
 | Spotify lib | spotipy 2.26 + custom v2 wrapper | spotipy hasn't updated; v2 wrapper fills gap |
-| Discovery | Last.fm (primary) + MusicBrainz (secondary) | Spotify can't tell us "emerging" anymore |
+| Discovery | ListenBrainz (primary) + MusicBrainz (secondary), Deezer fallback | Spotify can't tell us "emerging" anymore |
 | Persistence | Parquet | Fast, type-safe, schema-less, plays well with pandas |
 | CLI | Typer + Rich | Modern, type-safe, great defaults |
 | Test framework | pytest + vcrpy | vcrpy records API calls for deterministic tests |
@@ -329,7 +328,7 @@ spotify-curator playlist sync <id>      # update existing (FP-7+)
 
 - `auth`: < 5s (browser flow) or < 100ms (cached)
 - `profile build`: < 30s (5 API calls, max 50 artists each)
-- `discover`: < 60s (Last.fm + MusicBrainz + ranking)
+- `discover`: < 60s (ListenBrainz + MusicBrainz + ranking)
 - `playlist create`: < 45s (30 artists × 3 tracks + add to Spotify)
 - Total end-to-end: < 3 min for full run
 
@@ -356,7 +355,7 @@ pyarrow>=18.0.0
 typer>=0.12.0
 rich>=13.7.0
 
-# Last.fm (no official Python lib, use requests)
+# ListenBrainz (no official Python lib, use requests)
 # MusicBrainz: musicbrainzngs (optional)
 
 # Testing

@@ -15,7 +15,7 @@ metadata:
 
 Build Spotify playlists of **emerging artists** matching the user's taste
 profile. Discovers small/niche artists across multiple data sources
-(Last.fm, ListenBrainz, MusicBrainz, Bandcamp, Reddit) and ranks them
+(ListenBrainz, MusicBrainz, Deezer, Reddit) and ranks them
 by 6-component score (genre match + emerging signal + audio features +
 discovery bonus + geo bonus − mainstream penalty).
 
@@ -60,7 +60,7 @@ await tool("tts_speak", text=f"Built your weekly calming playlist. {result['summ
 
 - **`SPOTIPY_CLIENT_ID`** and **`SPOTIPY_CLIENT_SECRET`** in env
 - **`SPOTIPY_CACHE_PATH`** pointing to a valid OAuth token cache
-- **`LASTFM_API_KEY`** in env (for Last.fm discovery)
+- **`LISTENBRAINZ_TOKEN`** in env (optional: enables ListenBrainz top tracks; without it Deezer, then Spotify albums, supply tracks)
 - Spotify OAuth must be completed on a host with a browser BEFORE this
   skill is usable in a headless context. See deploy/README.md.
 
@@ -89,7 +89,7 @@ a custom tag) use the CLI:
 
 ```bash
 python -m src.cli.main playlist create "My Mix" --tag "shoegaze" --dry-run
-python -m src.cli.main discover lastfm --tag "post-rock" --period 1month
+python -m src.cli.main discover tag --tag "post-rock"
 ```
 
 These are the same commands available inside the Docker container at
@@ -111,8 +111,8 @@ These are the same commands available inside the Docker container at
 │  │   - spotify/api_v2.py (Feb 2026 wrapper) │  │
 │  │   - analyzer/profile.py                  │  │
 │  │   - discovery/sources/                   │  │
-│  │     (lastfm, listenbrainz, musicbrainz,  │  │
-│  │      bandcamp, reddit)                   │  │
+│  │     (listenbrainz, musicbrainz, deezer,  │  │
+│  │      reddit)                             │  │
 │  │   - discovery/ranking.py (6-component)   │  │
 │  │   - playlist/builder.py                  │  │
 │  │   - cli/main.py (Typer)                  │  │

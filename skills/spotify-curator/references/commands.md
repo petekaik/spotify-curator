@@ -20,7 +20,7 @@ last run happened.
   "user_id": "spotify-user-id",
   "profile_built": true,
   "profile_age_hours": 3.2,
-  "lastfm_configured": true,
+  "listenbrainz_token": true,
   "tools_healthy": true
 }
 ```
@@ -68,25 +68,20 @@ Find and rank emerging artists matching the user's profile, but **do not
 write anything to Spotify**. Use this to preview candidates before committing.
 
 **Input:**
-- `tag` (str, default `"indie rock"`) — Last.fm tag to search
-- `period` (str, default `"6month"`) — `"overall"`, `"7day"`, `"1month"`,
-  `"3month"`, `"6month"`, `"12month"`
+- `tag` (str, default `"indie rock"`) — ListenBrainz/MusicBrainz tag to search
 - `limit` (int, default `30`) — max candidates to return
-- `use_listenbrainz` (bool, default `true`) — also use ListenBrainz
-  ML-similar for cross-validation
 
 **Output:**
 ```json
 {
   "tag": "indie rock",
-  "period": "6month",
   "candidates_count": 47,
   "ranked": [
     {
       "rank": 1,
       "name": "New Indie Artist",
       "score": 0.83,
-      "lastfm_listeners": 5400,
+      "listeners": 5400,
       "tags": ["indie rock", "dream pop"],
       "score_breakdown": {
         "genre_match": 0.32,
@@ -252,8 +247,7 @@ than raising exceptions. Common errors:
 |---|---|---|
 | `not_authenticated` | No OAuth token | Run `deploy/scripts/auth_on_host.sh` |
 | `profile_not_built` | No cached profile | Call `spotify_curator_refresh_profile` |
-| `lastfm_not_configured` | Missing API key | Add `LASTFM_API_KEY` to `.env` |
-| `spotify_api_error` | Spotify 4xx/5xx | Check `LASTFM_API_KEY` and network |
+| `spotify_api_error` | Spotify 4xx/5xx | Check the Spotify credentials and network |
 | `rate_limited` | Too many requests | Wait 1 minute, retry |
 
 When you get an error, surface the message to the user verbatim. Don't

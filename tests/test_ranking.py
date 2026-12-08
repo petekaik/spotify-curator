@@ -1,5 +1,6 @@
 """Unit tests for the ranking algorithm (FP-4)."""
 
+import math
 from datetime import datetime
 
 import pytest
@@ -18,7 +19,6 @@ from src.discovery.ranking import (
     rank_artists,
     score_artist,
 )
-from src.discovery.sources.lastfm import LastfmArtist
 
 # ────────────────────────────────────────────────────────────
 # Fixtures
@@ -61,10 +61,10 @@ def candidate_matching_genres():
         name="New Indie Artist",
         mbid="abc",
         genres=["indie rock", "dream pop"],
-        lastfm_listeners=5_000,
-        lastfm_playcount=50_000,
+        listeners=5_000,
+        playcount=50_000,
         album_count=2,
-        source="lastfm:tag",
+        source="musicbrainz:tag",
     )
 
 
@@ -75,10 +75,10 @@ def candidate_wrong_genres():
         name="Country Singer",
         mbid="def",
         genres=["country", "outlaw country"],
-        lastfm_listeners=2_000,
-        lastfm_playcount=20_000,
+        listeners=2_000,
+        playcount=20_000,
         album_count=5,
-        source="lastfm:tag",
+        source="musicbrainz:tag",
     )
 
 
@@ -89,10 +89,10 @@ def candidate_mainstream():
         name="Taylor Swift",
         mbid="ghi",
         genres=["pop", "country pop"],
-        lastfm_listeners=5_000_000,
-        lastfm_playcount=500_000_000,
+        listeners=5_000_000,
+        playcount=500_000_000,
         album_count=11,
-        source="lastfm:tag",
+        source="musicbrainz:tag",
     )
 
 
@@ -128,29 +128,30 @@ class TestGenreMatch:
 
 class TestEmergingSignal:
     def test_no_listeners_neutral(self):
-        c = Candidate(name="X", lastfm_listeners=0)
+        c = Candidate(name="X", listeners=0)
         assert emerging_signal_score(c) == 0.5
 
     def test_low_listeners_high_score(self):
-        c = Candidate(name="X", lastfm_listeners=1_000)
-        # log10(1000) = 3, 3/6 = 0.5, 1 - 0.5 = 0.5
-        assert 0.4 < emerging_signal_score(c) < 0.6
+        c = Candidate(name="X", listeners=1_000)
+        # default cap 50k: 1 - log10(1000) / log10(50k) = 1 - 3 / 4.699 = 0.362
+        assert emerging_signal_score(c) == pytest.approx(1 - 3 / math.log10(50_000))
 
     def test_very_low_listeners(self):
-        c = Candidate(name="X", lastfm_listeners=10)
-        # log10(10) = 1, 1/6 = 0.167, 1 - 0.167 = 0.833
+        c = Candidate(name="X", listeners=10)
+        # 1 - log10(10) / log10(50k) = 1 - 1 / 4.699 = 0.787
         score = emerging_signal_score(c)
-        assert score > 0.8
+        assert score == pytest.approx(1 - 1 / math.log10(50_000))
 
     def test_high_listeners_low_score(self):
-        c = Candidate(name="X", lastfm_listeners=1_000_000)
-        # log10(1M) = 6, 6/6 = 1, 1 - 1 = 0
+        c = Candidate(name="X", listeners=1_000_000)
+        # log10(1M) = 6, 6/5 > 1, clamped to 0
         assert emerging_signal_score(c) == 0.0
 
     def test_listenbrainz_blended(self):
-        c = Candidate(name="X", lastfm_listeners=1_000, listenbrainz_similarity=0.9)
-        # 0.7 * 0.5 + 0.3 * 0.9 = 0.62
-        assert 0.55 < emerging_signal_score(c) < 0.7
+        c = Candidate(name="X", listeners=1_000, listenbrainz_similarity=0.9)
+        # 0.7 * listener score + 0.3 * 0.9
+        expected = 0.7 * (1 - 3 / math.log10(50_000)) + 0.3 * 0.9
+        assert emerging_signal_score(c) == pytest.approx(expected)
 
 
 class TestFeatureMatch:
@@ -217,38 +218,38 @@ class TestDiscoveryBonus:
 
 class TestMainstreamPenalty:
     def test_below_threshold_no_penalty(self):
-        c = Candidate(name="X", lastfm_listeners=10_000)
+        c = Candidate(name="X", listeners=1_250)
         assert mainstream_penalty(c, TuningConfig()) == 0.0
 
     def test_above_threshold(self):
-        c = Candidate(name="X", lastfm_listeners=200_000)
-        # 200k / 50k = 4, log10(4) ≈ 0.6, /2 = 0.3
-        assert 0.25 < mainstream_penalty(c, TuningConfig()) < 0.35
+        c = Candidate(name="X", listeners=25_000)
+        # 25k / 1.25k = 20, log10(20) ≈ 1.3, /2 ≈ 0.65
+        assert mainstream_penalty(c, TuningConfig()) == pytest.approx(0.65, abs=0.01)
 
     def test_very_mainstream(self):
-        c = Candidate(name="X", lastfm_listeners=5_000_000)
-        # 5M / 50k = 100, log10(100) = 2, /2 = 1.0
+        c = Candidate(name="X", listeners=5_000_000)
+        # 5M / 10k = 500, log10(500) ≈ 2.7, /2 > 1, clamped to 1.0
         assert mainstream_penalty(c, TuningConfig()) == 1.0
 
 
 class TestGeoBonus:
     def test_no_preferred_tags(self):
-        c = Candidate(name="X", lastfm_tags=["finnish"])
+        c = Candidate(name="X", tags=["finnish"])
         assert geo_bonus_score(c, []) == 0.0
 
     def test_match(self):
-        c = Candidate(name="X", lastfm_tags=["Finnish", "Helsinki"])
+        c = Candidate(name="X", tags=["Finnish", "Helsinki"])
         score = geo_bonus_score(c, ["finnish"])
         assert score == pytest.approx(1 / 3, abs=0.01)
 
     def test_multiple_matches_cap(self):
-        c = Candidate(name="X", lastfm_tags=["finnish", "helsinki", "nordic", "suomi"])
+        c = Candidate(name="X", tags=["finnish", "helsinki", "nordic", "suomi"])
         score = geo_bonus_score(c, ["finnish", "helsinki", "nordic"])
         # 3 matches, capped at 1.0
         assert score == 1.0
 
     def test_no_match(self):
-        c = Candidate(name="X", lastfm_tags=["rock"])
+        c = Candidate(name="X", tags=["rock"])
         assert geo_bonus_score(c, ["finnish"]) == 0.0
 
 
@@ -291,7 +292,7 @@ class TestScoreArtist:
     def test_geo_bonus_increases_score(self, profile, candidate_matching_genres):
         score_no_geo, _ = score_artist(candidate_matching_genres, profile)
         # Add finnish to candidate's tags
-        candidate_matching_genres.lastfm_tags.append("finnish")
+        candidate_matching_genres.tags.append("finnish")
         score_with_geo, _ = score_artist(
             candidate_matching_genres, profile, preferred_geo_tags=["finnish"]
         )
@@ -338,15 +339,15 @@ class TestRankArtists:
 class TestDeduplicate:
     def test_dedup_by_name_case_insensitive(self):
         """Multiple entries for same artist: keep the one with most data."""
-        c1 = Candidate(name="Phoebe Bridgers", lastfm_listeners=1000)
-        c2 = Candidate(name="phoebe bridgers", lastfm_listeners=2000)
+        c1 = Candidate(name="Phoebe Bridgers", listeners=1000)
+        c2 = Candidate(name="phoebe bridgers", listeners=2000)
         # c3 has the MOST data: spotify_id (2.0) + mbid (1.0) + listeners (1.0) + genres (0.5*N)
         c3 = Candidate(
             name="Phoebe Bridgers",
             mbid="mbid-x",
             spotify_id="spotify-uuid",
             genres=["indie", "sad girl", "indie rock"],
-            lastfm_listeners=3000,
+            listeners=3000,
         )
         result = deduplicate_candidates([c1, c2, c3])
         assert len(result) == 1
@@ -361,25 +362,6 @@ class TestDeduplicate:
 
     def test_dedup_empty(self):
         assert deduplicate_candidates([]) == []
-
-
-class TestFromLastfm:
-    def test_converts_lastfm_artist(self):
-        lfm = LastfmArtist(
-            name="Big Thief",
-            mbid="mbid-bigthief",
-            listeners=800_000,
-            playcount=12_000_000,
-            tags=["indie rock"],
-            similar=["Adrianne Lenker"],
-        )
-        c = Candidate.from_lastfm(lfm, source="lastfm:tag")
-        assert c.name == "Big Thief"
-        assert c.mbid == "mbid-bigthief"
-        assert c.lastfm_listeners == 800_000
-        assert c.lastfm_tags == ["indie rock"]
-        assert c.similar_artists == ["Adrianne Lenker"]
-        assert c.source == "lastfm:tag"
 
 
 class TestSavedTuning:
@@ -427,8 +409,8 @@ class TestSavedTuning:
 
         monkeypatch.setattr(ranking, "TUNING_PATH", tmp_path / "t.json")
         profile = UserProfile(user_id="u", updated_at=datetime.now())
-        local = ranking.Candidate(name="Local", lastfm_tags=["finnish"], lastfm_listeners=1000)
-        other = ranking.Candidate(name="Other", lastfm_tags=["swedish"], lastfm_listeners=1000)
+        local = ranking.Candidate(name="Local", tags=["finnish"], listeners=1000)
+        other = ranking.Candidate(name="Other", tags=["swedish"], listeners=1000)
         before = dict((c.name, s) for c, s, _ in ranking.rank_artists([local, other], profile))
         ranking.update_tuning({"preferred_geo_tags": ["finnish"]})
         after = dict((c.name, s) for c, s, _ in ranking.rank_artists([local, other], profile))

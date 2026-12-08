@@ -26,19 +26,21 @@ All weights are configurable via TuningConfig.
 from __future__ import annotations
 
 import json
+import logging
 import math
 from dataclasses import asdict, dataclass, field, fields, replace
 
 from src.analyzer.types import TrackFeatures, UserProfile
 from src.config import DATA_DIR
-from src.discovery.sources.lastfm import LastfmArtist
+
+log = logging.getLogger(__name__)
 
 # ────────────────────────────────────────────────────────────
 # Configuration
 # ────────────────────────────────────────────────────────────
 
 
-# Mood -> Last.fm tag used to seed discovery for that mood's playlist.
+# Mood -> MusicBrainz/ListenBrainz tag used to seed discovery for that mood's playlist.
 DEFAULT_MOOD_TAGS = {
     "cheerful": "indie pop",
     "calming": "ambient",
@@ -72,10 +74,14 @@ class TuningConfig:
     geo_bonus: float = 0.05
     mainstream_penalty: float = -0.30
 
-    # Mainstream threshold: artists with listeners > this get penalized
-    # Last.fm listeners is a different scale than Spotify followers, so
-    # we use Last.fm numbers here. 50k is a reasonable "still emerging" cap.
-    mainstream_listener_threshold: int = 50_000
+    # Listener counts are ListenBrainz unique users (popularity/artist total_user_count).
+    # Measured live on 8 Dec 2026 against the old Last.fm counts: Slomosa 1,309 vs 67,078,
+    # John Garcia 1,262 vs 50,227, Voidfallen 135 vs 5,674 (about 1/40), Queens of the Stone
+    # Age 294,608 vs 3.9M (1/13). So the old 50k Last.fm threshold is ~1,250 here and the old
+    # 1M bonus cap is ~25k-75k. Retune once real runs show the ranked pool.
+    mainstream_listener_threshold: int = 1_250
+    # Listeners at which the emerging bonus reaches zero.
+    emerging_listener_cap: int = 50_000
 
     # Penalty curve: how aggressively to penalize above threshold
     # 0 = binary, 1 = linear
@@ -90,7 +96,7 @@ class TuningConfig:
     # Local-scene tags that earn geo_bonus, e.g. ["finnish", "helsinki"]
     preferred_geo_tags: list[str] = field(default_factory=list)
 
-    # Which Last.fm tag seeds each mood playlist
+    # Which tag seeds each mood playlist
     mood_tags: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_MOOD_TAGS))
 
     def validate(self) -> None:
@@ -111,6 +117,8 @@ class TuningConfig:
             )
         if self.mainstream_listener_threshold <= 0:
             raise ValueError("mainstream_listener_threshold must be > 0")
+        if self.emerging_listener_cap <= 0:
+            raise ValueError("emerging_listener_cap must be > 0")
         if not (0.0 <= self.penalty_steepness <= 1.0):
             raise ValueError(f"penalty_steepness must be in [0, 1], got {self.penalty_steepness}")
         if not (0 < self.discovery_album_full_bonus < self.discovery_album_zero_bonus):
@@ -124,7 +132,7 @@ class TuningConfig:
         if set(self.mood_tags) != set(DEFAULT_MOOD_TAGS):
             raise ValueError(f"mood_tags must have exactly the moods {sorted(DEFAULT_MOOD_TAGS)}")
         if not all(isinstance(t, str) and t.strip() for t in self.mood_tags.values()):
-            raise ValueError("mood_tags values must be non-empty Last.fm tags")
+            raise ValueError("mood_tags values must be non-empty tags")
 
 
 def load_tuning(path=None) -> TuningConfig:
@@ -171,7 +179,7 @@ def update_tuning(changes: dict, path=None, reset: bool = False) -> TuningConfig
 
 
 # ────────────────────────────────────────────────────────────
-# Candidate type (unifies Last.fm, ListenBrainz, future sources)
+# Candidate type (unifies ListenBrainz, MusicBrainz, future sources)
 # ────────────────────────────────────────────────────────────
 
 
@@ -190,10 +198,11 @@ class Candidate:
     # Genre data (from MusicBrainz or Spotify artist.genres)
     genres: list[str] = field(default_factory=list)
 
-    # Last.fm metrics
-    lastfm_listeners: int = 0
-    lastfm_playcount: int = 0
-    lastfm_tags: list[str] = field(default_factory=list)
+    # Listening metrics (ListenBrainz unique users / total listens)
+    listeners: int = 0
+    playcount: int = 0
+    # Artist tags from MusicBrainz (feed genre match and geo bonus)
+    tags: list[str] = field(default_factory=list)
     similar_artists: list[str] = field(default_factory=list)
 
     # ListenBrainz similarity score (0.0-1.0)
@@ -208,21 +217,8 @@ class Candidate:
     last_release_year: int | None = None
 
     # Source provenance
-    source: str = ""  # "lastfm:tag" | "lastfm:similar" | "listenbrainz" | etc.
+    source: str = ""  # "listenbrainz:tag" | "musicbrainz:tag" | "listenbrainz:similar"
     tags_from_user: list[str] = field(default_factory=list)  # for geo_bonus
-
-    @classmethod
-    def from_lastfm(cls, lfm: LastfmArtist, source: str = "lastfm:tag") -> Candidate:
-        """Build a Candidate from a LastfmArtist."""
-        return cls(
-            name=lfm.name,
-            mbid=lfm.mbid,
-            lastfm_listeners=lfm.listeners,
-            lastfm_playcount=lfm.playcount,
-            lastfm_tags=lfm.tags,
-            similar_artists=lfm.similar,
-            source=source,
-        )
 
 
 # ────────────────────────────────────────────────────────────
@@ -257,12 +253,12 @@ def genre_match_score(
     return min(1.0, score * 2.5)
 
 
-def emerging_signal_score(candidate: Candidate) -> float:
+def emerging_signal_score(candidate: Candidate, config: TuningConfig | None = None) -> float:
     """Compute how "emerging" this artist is.
 
     Two signals combined:
-    - Low listener count = small but visible
-    - Last.fm tag matches from user's profile = high community engagement
+    - Low ListenBrainz listener count = small but visible
+    - ListenBrainz similarity score when a source provides one
 
     Note: "growth rate" would require tracking listeners over time,
     which is out of scope for v1. We use a static proxy.
@@ -270,12 +266,14 @@ def emerging_signal_score(candidate: Candidate) -> float:
     Returns:
         score in [0.0, 1.0]
     """
-    # Inverse log of listener count: 0 listeners = 1.0, 1M listeners = 0.0
-    if candidate.lastfm_listeners <= 0:
+    cap = (config or TuningConfig()).emerging_listener_cap
+    # Inverse log of listener count: 0 listeners = 1.0, cap listeners = 0.0
+    if candidate.listeners <= 0:
         listener_score = 0.5  # unknown, neutral
     else:
-        # log10(1) = 0, log10(1M) = 6
-        listener_score = max(0.0, 1.0 - (math.log10(candidate.lastfm_listeners) / 6.0))
+        listener_score = max(
+            0.0, 1.0 - (math.log10(candidate.listeners) / math.log10(max(cap, 10)))
+        )
 
     # ListenBrainz similarity: 0-1 directly
     lb_score = max(0.0, min(1.0, candidate.listenbrainz_similarity))
@@ -371,10 +369,10 @@ def mainstream_penalty(candidate: Candidate, config: TuningConfig) -> float:
     Returns:
         penalty in [0.0, 1.0]
     """
-    if candidate.lastfm_listeners <= config.mainstream_listener_threshold:
+    if candidate.listeners <= config.mainstream_listener_threshold:
         return 0.0
     # How far above threshold (log scale)
-    over = candidate.lastfm_listeners / config.mainstream_listener_threshold
+    over = candidate.listeners / config.mainstream_listener_threshold
     # 1.0x threshold = 0 penalty, 100x threshold = ~1.0 penalty
     penalty = min(1.0, math.log10(over) / 2.0)  # log10(100) = 2
     return penalty * config.penalty_steepness
@@ -392,7 +390,7 @@ def geo_bonus_score(candidate: Candidate, preferred_tags: list[str]) -> float:
     """
     if not preferred_tags:
         return 0.0
-    candidate_tags_lower = [t.lower() for t in candidate.lastfm_tags + candidate.tags_from_user]
+    candidate_tags_lower = [t.lower() for t in candidate.tags + candidate.tags_from_user]
     matches = sum(1 for t in preferred_tags if t.lower() in candidate_tags_lower)
     if matches == 0:
         return 0.0
@@ -426,12 +424,14 @@ def score_artist(
 
     components: dict[str, float] = {}
 
-    # Combine Last.fm tags and candidate genres
-    all_genres = list(set(candidate.genres + candidate.lastfm_tags))
+    # Combine MusicBrainz tags and candidate genres
+    all_genres = list(set(candidate.genres + candidate.tags))
     components["genre_match"] = config.genre_match * genre_match_score(
         all_genres, profile.genre_weights
     )
-    components["emerging_signal"] = config.emerging_signal * emerging_signal_score(candidate)
+    components["emerging_signal"] = config.emerging_signal * emerging_signal_score(
+        candidate, config
+    )
     components["feature_match"] = config.feature_match * feature_match_score(
         candidate.track_features, profile.features_centroid
     )
@@ -519,9 +519,9 @@ def _data_quality(c: Candidate) -> float:
         score += 2.0  # Spotify ID is high-value for downstream lookups
     if c.genres:
         score += 0.5 * len(c.genres)  # more genres = more info
-    if c.lastfm_listeners > 0:
+    if c.listeners > 0:
         score += 1.0
-    if c.lastfm_playcount > 0:
+    if c.playcount > 0:
         score += 0.5
     if c.listenbrainz_similarity > 0:
         score += 1.0
@@ -532,3 +532,66 @@ def _data_quality(c: Candidate) -> float:
     if c.similar_artists:
         score += 0.3 * len(c.similar_artists)
     return score
+
+
+# ────────────────────────────────────────────────────────────
+# Candidate discovery
+# ────────────────────────────────────────────────────────────
+
+
+def candidates_for_tag(tag: str, limit: int = 30) -> list[Candidate]:
+    """Seed artist candidates for a tag.
+
+    ListenBrainz lb-radio recordings (popularity-banded) are mapped to artists
+    through MusicBrainz; when that yields too few artists, MusicBrainz's own
+    tag search fills the rest. Each artist gets ListenBrainz popularity counts
+    and MusicBrainz tags, so ranking keeps the listener and tag signals.
+    """
+    from src.discovery.sources.listenbrainz import ListenBrainzClient
+    from src.discovery.sources.musicbrainz import MusicBrainzClient
+
+    lb = ListenBrainzClient()
+    mb = MusicBrainzClient()
+
+    found: dict[str, tuple[str, str]] = {}  # mbid -> (name, source)
+    try:
+        recording_ids = lb.get_recording_ids_for_tag(tag, count=max(limit * 2, 50))
+    except Exception as e:
+        log.warning(f"ListenBrainz tag radio failed for {tag}: {e}")
+        recording_ids = []
+    for recording_mbid in recording_ids:
+        artist = mb.get_recording_artist(recording_mbid)
+        if artist and artist[1] not in found:
+            found[artist[1]] = (artist[0], f"listenbrainz:tag:{tag}")
+        if len(found) >= limit:
+            break
+
+    if len(found) < limit:
+        for artist in mb.search_artists_by_tag(tag, limit=limit):
+            if artist.mbid and artist.mbid not in found:
+                found[artist.mbid] = (artist.name, f"musicbrainz:tag:{tag}")
+            if len(found) >= limit:
+                break
+
+    try:
+        popularity = lb.get_artist_popularity(list(found))
+    except Exception as e:
+        log.warning(f"ListenBrainz popularity failed for {tag}: {e}")
+        popularity = {}
+
+    candidates: list[Candidate] = []
+    for mbid, (name, source) in list(found.items())[:limit]:
+        stats = popularity.get(mbid, {})
+        info = mb.get_artist_by_mbid(mbid)
+        candidates.append(
+            Candidate(
+                name=name,
+                mbid=mbid,
+                listeners=stats.get("listeners", 0),
+                playcount=stats.get("playcount", 0),
+                genres=list(info.genres) if info else [],
+                tags=mb.get_top_tags(info, 8) if info else [],
+                source=source,
+            )
+        )
+    return candidates

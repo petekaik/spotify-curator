@@ -49,7 +49,7 @@ class TestRenderGift:
             _run(
                 playlists,
                 warnings=[
-                    "Mood focus failed: lastfm_down (API down)",
+                    "Mood focus failed: listenbrainz_down (API down)",
                     "Mood melancholic failed: x",
                 ],
                 errors=["Fatal: something"],
