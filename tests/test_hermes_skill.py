@@ -551,3 +551,17 @@ def test_lazy_import_helper_provides_every_module_the_tools_use():
 
     used = set(re.findall(r'mods\["(\w+)"\]', Path("src/hermes_skill/tools.py").read_text()))
     assert used <= set(_import_spotify_curator())
+
+
+def test_tool_errors_redact_credentials_from_details_and_logs(caplog):
+    """Issue #23: a failing Last.fm URL must not leak api_key into tool output or logs."""
+    leaked = "TOOL_API_KEY_VALUE"
+    caplog.set_level("ERROR")
+    with patch(
+        "src.hermes_skill.tools._import_spotify_curator",
+        side_effect=RuntimeError(f"403 for url: https://x/?method=a&api_key={leaked}&f=json"),
+    ):
+        result = spotify_curator_discover()
+    assert leaked not in result["details"]
+    assert "[REDACTED]" in result["details"]
+    assert leaked not in caplog.text

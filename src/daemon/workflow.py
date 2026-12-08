@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -22,21 +21,12 @@ from pathlib import Path
 from src.config import DATA_DIR
 from src.hermes_skill.tools import (
     VALID_MOODS,
+    _redact,
     spotify_curator_generate_mood,
     spotify_curator_refresh_profile,
 )
 
 log = logging.getLogger(__name__)
-
-# Credential values show up in requests' HTTPError text (the failing URL carries
-# the query string), which then reaches warnings, playlists.json, report.md and logs.
-_SECRET_NAMES = ("api_key", "access_token", "refresh_token", "token", "secret")
-_SECRET_PARAM = re.compile(r"(?i)(" + "|".join(_SECRET_NAMES) + r"=)[^&\s'\"]+")  # secretscan:ignore  # fmt: skip
-
-
-def _redact(text: object) -> str:
-    """Strip credential values from text before it is stored, logged or reported."""
-    return _SECRET_PARAM.sub(r"\1[REDACTED]", str(text))
 
 
 @dataclass
