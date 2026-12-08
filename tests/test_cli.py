@@ -367,14 +367,37 @@ class TestDigestCommands:
         assert "technical detail" in result.stderr
         assert "technical detail" not in result.stdout
 
-    def test_digest_gift_with_nothing_produced_prints_nothing(self):
+    def test_digest_gift_with_nothing_produced_fails_nonzero(self):
+        """Issue #23: an empty non-dry gift is a failure, not a silent success."""
         with patch(
             "src.cli.main.run_weekly_digest",
             return_value={"run_id": "r1", "playlists": []},
         ):
             result = runner.invoke(app, ["digest", "run", "--gift"])
-        assert result.exit_code == 0
+        assert result.exit_code == 1
         assert result.stdout == ""
+        assert "FAILED: generated 0 of 1 playlists" in result.stderr
+
+    def test_digest_run_fewer_than_expected_playlists_exits_nonzero(self):
+        run = {
+            "run_id": "r1",
+            "report_path": "/data/reports/r1/report.md",
+            "playlists": [{"mood": "focus"}],
+            "playlists_generated": 1,
+            "expected_playlists": 6,
+        }
+        with patch("src.cli.main.run_weekly_digest", return_value=run):
+            result = runner.invoke(app, ["digest", "run"])
+        assert result.exit_code == 1
+        assert "FAILED: generated 1 of 6 playlists" in result.stderr
+
+    def test_digest_run_dry_run_with_zero_playlists_exits_zero(self):
+        """The dry run previews; it is not a delivery, so it may legitimately be empty."""
+        run = {"run_id": "r1", "playlists": [], "expected_playlists": 6}
+        with patch("src.cli.main.run_weekly_digest", return_value=run):
+            result = runner.invoke(app, ["digest", "run", "--dry-run"])
+        assert result.exit_code == 0
+        assert "FAILED" not in result.stderr
 
     def test_digest_schedule_starts_blocking_scheduler(self):
         with (

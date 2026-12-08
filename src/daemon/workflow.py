@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -26,6 +27,16 @@ from src.hermes_skill.tools import (
 )
 
 log = logging.getLogger(__name__)
+
+# Credential values show up in requests' HTTPError text (the failing URL carries
+# the query string), which then reaches warnings, playlists.json, report.md and logs.
+_SECRET_NAMES = ("api_key", "access_token", "refresh_token", "token", "secret")
+_SECRET_PARAM = re.compile(r"(?i)(" + "|".join(_SECRET_NAMES) + r"=)[^&\s'\"]+")  # secretscan:ignore  # fmt: skip
+
+
+def _redact(text: object) -> str:
+    """Strip credential values from text before it is stored, logged or reported."""
+    return _SECRET_PARAM.sub(r"\1[REDACTED]", str(text))
 
 
 @dataclass
@@ -150,24 +161,28 @@ def run_weekly_digest(
                 refreshed = spotify_curator_refresh_profile()
                 if "error" in refreshed:
                     report.warnings.append(
-                        f"Profile refresh failed: {refreshed['error']} "
-                        f"({refreshed.get('details', '')}); using cached profile"
+                        _redact(
+                            f"Profile refresh failed: {refreshed['error']} "
+                            f"({refreshed.get('details', '')}); using cached profile"
+                        )
                     )
                 else:
                     report.profile_refreshed = True
             except Exception as e:
-                report.warnings.append(f"Profile refresh failed: {e}; using cached profile")
+                report.warnings.append(
+                    _redact(f"Profile refresh failed: {e}; using cached profile")
+                )
 
         # 2. Build one playlist per mood. A failing mood only adds a warning.
         for mood in VALID_MOODS:
             try:
                 result = spotify_curator_generate_mood(mood, dry_run=dry_run)
             except Exception as e:
-                report.warnings.append(f"Mood {mood} failed: {e}")
+                report.warnings.append(_redact(f"Mood {mood} failed: {e}"))
                 continue
             if "error" in result:
                 report.warnings.append(
-                    f"Mood {mood} failed: {result['error']} ({result.get('details', '')})"
+                    _redact(f"Mood {mood} failed: {result['error']} ({result.get('details', '')})")
                 )
                 continue
             report.playlists.append(
@@ -203,14 +218,20 @@ def run_weekly_digest(
         md_path.write_text(report.to_markdown())
         log.info(f"Report saved to {md_path}")
 
-        return {**report.to_dict(), "report_path": str(md_path)}
+        result = {**report.to_dict(), "report_path": str(md_path)}
+        result["expected_playlists"] = len(VALID_MOODS)
+        result["ok"] = report.playlists_generated >= len(VALID_MOODS)
+        return result
 
     except Exception as e:
-        log.exception(f"Weekly digest run {run_id} failed")
-        report.errors.append(f"Fatal: {e}")
+        log.error(f"Weekly digest run {run_id} failed: {_redact(e)}")
+        report.errors.append(_redact(f"Fatal: {e}"))
         report.finished_at = datetime.now()
         report.duration_seconds = (report.finished_at - report.started_at).total_seconds()
-        return report.to_dict()
+        result = report.to_dict()
+        result["expected_playlists"] = len(VALID_MOODS)
+        result["ok"] = False
+        return result
 
 
 # ────────────────────────────────────────────────────────────
@@ -293,8 +314,8 @@ def process_commands(callback: Callable[[dict], dict]) -> None:
                 log.info(f"Processing command: {request.get('command')}")
                 response = callback(request)
             except Exception as e:
-                log.exception(f"Command processing failed: {e}")
-                response = {"error": str(e)}
+                log.error(f"Command processing failed: {_redact(e)}")
+                response = {"error": _redact(e)}
             finally:
                 COMMAND_FILE.unlink(missing_ok=True)  # never reprocess a failed command
             RESPONSE_DIR.mkdir(parents=True, exist_ok=True)

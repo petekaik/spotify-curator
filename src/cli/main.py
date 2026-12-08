@@ -390,18 +390,35 @@ def digest_run(
     ),
     gift: bool = typer.Option(False, "--gift", help="Print only the weekly gift message on stdout"),
 ):
-    """Run the weekly digest once and print the report path (--gift: only the gift)."""
+    """Run the weekly digest once and print the report path (--gift: only the gift).
+
+    A non-dry run that produces fewer playlists than expected exits non-zero, so a
+    weekly gift/digest job cannot report success on an empty run.
+    """
     result = run_weekly_digest(dry_run=dry_run)
+    generated = len(result.get("playlists") or [])
+    expected = result.get("expected_playlists", 1)
+    failed = not dry_run and generated < expected
+    if failed:
+        typer.echo(
+            f"FAILED: generated {generated} of {expected} playlists; "
+            f"see {result.get('report_path', 'the report')}",
+            err=True,
+        )
     if gift:
         message = render_gift(result)
         if message:
             typer.echo(message)
+        if failed:
+            raise typer.Exit(code=1)
         return
     console.print(f"[green]✓ Digest run[/green] {result['run_id']}")
     if result.get("report_path"):
         console.print(f"Report: {result['report_path']}")
     for warning in result.get("warnings", []):
         console.print(f"[yellow]![/yellow] {warning}")
+    if failed:
+        raise typer.Exit(code=1)
 
 
 @digest_app.command("schedule")
