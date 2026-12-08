@@ -1,6 +1,7 @@
 """Unit tests for MusicBrainz client (FP-3b)."""
 
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import musicbrainzngs
 import pytest
@@ -337,8 +338,8 @@ class TestRetry:
             patch(
                 "src.discovery.sources.musicbrainz.musicbrainzngs.get_artist_by_id",
                 side_effect=[
-                    musicbrainzngs.WebServiceError("503"),
-                    musicbrainzngs.WebServiceError("503"),
+                    musicbrainzngs.NetworkError("503"),
+                    musicbrainzngs.NetworkError("503"),
                     ok,
                 ],
             ) as call,
@@ -355,13 +356,42 @@ class TestRetry:
         with (
             patch(
                 "src.discovery.sources.musicbrainz.musicbrainzngs.get_artist_by_id",
-                side_effect=musicbrainzngs.WebServiceError("503"),
+                side_effect=musicbrainzngs.NetworkError("503"),
             ) as call,
             patch("src.discovery.sources.musicbrainz.time.sleep"),
             pytest.raises(musicbrainzngs.WebServiceError),
         ):
             client._call("get_artist_by_id", "mbid-down")
         assert call.call_count == 3
+
+    def test_does_not_retry_not_found(self, tmp_path):
+        client = MusicBrainzClient(cache_dir=tmp_path)
+        not_found = musicbrainzngs.ResponseError(cause=HTTPError("u", 404, "Not Found", {}, None))
+        with (
+            patch(
+                "src.discovery.sources.musicbrainz.musicbrainzngs.get_artist_by_id",
+                side_effect=not_found,
+            ) as call,
+            patch("src.discovery.sources.musicbrainz.time.sleep") as sleep,
+            pytest.raises(musicbrainzngs.ResponseError),
+        ):
+            client._call("get_artist_by_id", "mbid-missing")
+        assert call.call_count == 1
+        sleep.assert_not_called()
+
+    def test_retries_busy_503_response(self, tmp_path):
+        client = MusicBrainzClient(cache_dir=tmp_path)
+        busy = musicbrainzngs.ResponseError(cause=HTTPError("u", 503, "Busy", {}, None))
+        ok = {"artist": {"id": "mbid-ok", "name": "Low"}}
+        with (
+            patch(
+                "src.discovery.sources.musicbrainz.musicbrainzngs.get_artist_by_id",
+                side_effect=[busy, ok],
+            ) as call,
+            patch("src.discovery.sources.musicbrainz.time.sleep"),
+        ):
+            client._call("get_artist_by_id", "mbid-ok")
+        assert call.call_count == 2
 
 
 # ────────────────────────────────────────────────────────────

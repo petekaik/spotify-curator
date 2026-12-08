@@ -1,7 +1,7 @@
 # spotify-curator
 
 <p align="center">
-  <img src="docs/assets/banner.svg" width="100%" alt="spotify-curator ranking stoner rock artists for a real profile: Slomosa, with 67,078 listeners, ranks first; Queens of the Stone Age, with 3.9 million, ranks 13th.">
+  <img src="docs/assets/banner.svg" width="100%" alt="spotify-curator ranking stoner rock artists for a real profile: Slomosa, with 67,078 Last.fm listeners in the frozen eval snapshot, ranks first; Queens of the Stone Age, with 3.9 million, ranks 13th.">
 </p>
 
 <p align="center">
@@ -124,7 +124,7 @@ Checked end to end against a real Spotify account on 2026-11-26.
 | Docker image with Hermes Agent skill (8 tools) | ✅ Builds and imports in CI · ✅ Image deployed on my own machine since 2026-11-30, runs the weekly gift script · ⏳ skill tools not yet called by a live agent |
 | Weekly gift (Hermes cron) | ✅ Test run on 2026-11-30 built 6 playlists and the message reached Discord · ⏳ scheduled Sundays 09:00 Europe/Helsinki, first scheduled run 2026-12-06 |
 | ListenBrainz + MusicBrainz discovery, Reddit | ✅ ListenBrainz and MusicBrainz are used by `discover`/`playlist create` · ✅ Reddit client unit-tested, not wired in |
-| Track choice | ✅ Top songs from ListenBrainz (with token) or Deezer, matched on Spotify by artist ID; Spotify album tracks fill any gap |
+| Track choice | ✅ Unit-tested: top songs from ListenBrainz (with token) or Deezer, matched on Spotify by artist ID, album tracks fill any gap · ✅ ListenBrainz and Deezer calls checked live · ⏳ end-to-end playlist run pending |
 | MCP server: 8 tools, stdio and HTTP, persistent tuning | ✅ Checked with a real MCP client over stdio and HTTP |
 | Weekly digest (FP-9) | ✅ `spotify-curator digest run` builds a playlist per mood. The live schedule is the Hermes cron above; `digest schedule` (Sundays 20:00) also exists but is not deployed, and running both would create two sets of playlists |
 | Web UI (FP-8) | 📋 Planned |

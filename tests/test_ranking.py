@@ -1,5 +1,6 @@
 """Unit tests for the ranking algorithm (FP-4)."""
 
+import math
 from datetime import datetime
 
 import pytest
@@ -132,14 +133,14 @@ class TestEmergingSignal:
 
     def test_low_listeners_high_score(self):
         c = Candidate(name="X", listeners=1_000)
-        # log10(1000) = 3, cap log10(100k) = 5, 3/5 = 0.6, 1 - 0.6 = 0.4
-        assert emerging_signal_score(c) == pytest.approx(0.4)
+        # default cap 50k: 1 - log10(1000) / log10(50k) = 1 - 3 / 4.699 = 0.362
+        assert emerging_signal_score(c) == pytest.approx(1 - 3 / math.log10(50_000))
 
     def test_very_low_listeners(self):
         c = Candidate(name="X", listeners=10)
-        # log10(10) = 1, 1/5 = 0.2, 1 - 0.2 = 0.8
+        # 1 - log10(10) / log10(50k) = 1 - 1 / 4.699 = 0.787
         score = emerging_signal_score(c)
-        assert score == pytest.approx(0.8)
+        assert score == pytest.approx(1 - 1 / math.log10(50_000))
 
     def test_high_listeners_low_score(self):
         c = Candidate(name="X", listeners=1_000_000)
@@ -148,8 +149,9 @@ class TestEmergingSignal:
 
     def test_listenbrainz_blended(self):
         c = Candidate(name="X", listeners=1_000, listenbrainz_similarity=0.9)
-        # 0.7 * 0.4 + 0.3 * 0.9 = 0.55
-        assert emerging_signal_score(c) == pytest.approx(0.55)
+        # 0.7 * listener score + 0.3 * 0.9
+        expected = 0.7 * (1 - 3 / math.log10(50_000)) + 0.3 * 0.9
+        assert emerging_signal_score(c) == pytest.approx(expected)
 
 
 class TestFeatureMatch:

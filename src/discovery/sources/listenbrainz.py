@@ -320,7 +320,7 @@ class ListenBrainzClient:
                 base=API_BASE,
                 headers={"Authorization": f"Token {self._token}"},
             )
-        except requests.HTTPError as e:
+        except requests.RequestException as e:
             log.warning(f"ListenBrainz top recordings failed for {artist_mbid}: {e}")
             return []
         names = [item.get("recording_name") for item in data if item.get("recording_name")]

@@ -250,7 +250,9 @@ class TestProfileBuilder:
 
     def test_user_id_auto_fetch(self, mock_api):
         api, sp = mock_api
-        builder = ProfileBuilder(api)
+        builder = ProfileBuilder(
+            api, musicbrainz=MagicMock(**{"get_tags_by_name.return_value": []})
+        )
         assert builder._user_id == "user123"
 
     def test_build_calls_all_endpoints(
@@ -283,7 +285,9 @@ class TestProfileBuilder:
 
         sp._get.side_effect = mock_get
 
-        builder = ProfileBuilder(api)
+        builder = ProfileBuilder(
+            api, musicbrainz=MagicMock(**{"get_tags_by_name.return_value": []})
+        )
         profile = builder.build(include_features=False)
 
         assert profile.user_id == "user123"
@@ -313,7 +317,9 @@ class TestProfileBuilder:
         sp._get.side_effect = mock_get
 
         path = tmp_path / "p.parquet"
-        builder = ProfileBuilder(api)
+        builder = ProfileBuilder(
+            api, musicbrainz=MagicMock(**{"get_tags_by_name.return_value": []})
+        )
         profile = builder.build(include_features=False)
         builder.save(profile, path)
 
@@ -341,7 +347,9 @@ class TestProfileBuilder:
 
         sp._get.side_effect = mock_get
 
-        builder = ProfileBuilder(api)
+        builder = ProfileBuilder(
+            api, musicbrainz=MagicMock(**{"get_tags_by_name.return_value": []})
+        )
         builder.build(include_features=False)
 
         # Verify /me/library was called with type=album

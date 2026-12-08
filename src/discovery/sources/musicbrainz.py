@@ -132,8 +132,12 @@ class MusicBrainzClient:
             try:
                 result = method(*args, **kwargs)
                 break
-            except (musicbrainzngs.WebServiceError, musicbrainzngs.NetworkError) as e:
-                if attempt == 2:
+            except musicbrainzngs.WebServiceError as e:
+                # Only busy (503) and network errors are worth a retry; a 404 stays a 404.
+                busy = isinstance(e, musicbrainzngs.NetworkError) or (
+                    getattr(getattr(e, "cause", None), "code", None) == 503
+                )
+                if attempt == 2 or not busy:
                     raise
                 delay = 2 * (attempt + 1)
                 log.warning(f"MusicBrainz {method_name} failed ({e}); retrying in {delay}s")
