@@ -50,13 +50,12 @@ def _import_spotify_curator() -> dict[str, Any]:
     from src.analyzer.profile import ProfileBuilder
     from src.discovery.ranking import (
         Candidate,
+        candidates_for_tag,
         deduplicate_candidates,
         load_tuning,
         rank_artists,
     )
-    from src.discovery.sources.lastfm import LastfmClient
-    from src.discovery.sources.listenbrainz import ListenBrainzClient
-    from src.playlist.builder import PlaylistBuilder
+    from src.playlist.builder import PlaylistBuilder, top_track_names
     from src.spotify.api_v2 import SpotifyAPIv2
     from src.spotify.auth import get_current_user_id, get_spotify_client, is_authenticated
 
@@ -67,11 +66,11 @@ def _import_spotify_curator() -> dict[str, Any]:
         "profile_exists": profile_exists,
         "ProfileBuilder": ProfileBuilder,
         "Candidate": Candidate,
+        "candidates_for_tag": candidates_for_tag,
         "deduplicate_candidates": deduplicate_candidates,
         "load_tuning": load_tuning,
         "rank_artists": rank_artists,
-        "LastfmClient": LastfmClient,
-        "ListenBrainzClient": ListenBrainzClient,
+        "top_track_names": top_track_names,
         "PlaylistBuilder": PlaylistBuilder,
         "SpotifyAPIv2": SpotifyAPIv2,
         "get_current_user_id": get_current_user_id,
@@ -94,7 +93,8 @@ def spotify_curator_status() -> dict[str, Any]:
           - user_id: str or None
           - profile_built: bool
           - profile_age_hours: float or None
-          - lastfm_configured: bool
+          - listenbrainz_token: bool (optional; without it top tracks use Deezer/Spotify)
+          - notes: str, present when the token is missing
     """
     try:
         mods = _import_spotify_curator()
@@ -105,20 +105,24 @@ def spotify_curator_status() -> dict[str, Any]:
         profile_built = mods["profile_exists"](mods["PROFILE_PATH"])
         profile_age = mods["profile_age_hours"](mods["PROFILE_PATH"]) if profile_built else None
 
-        # Check Last.fm key (env var, no API call)
+        # ListenBrainz discovery needs no key; only its top-recordings call needs
+        # a token, and without one tracks come from Deezer, then Spotify albums.
         import os
 
-        lastfm_key = os.getenv("LASTFM_API_KEY", "")
-        lastfm_configured = bool(lastfm_key and len(lastfm_key) > 5)
-
-        return {
+        listenbrainz_token = os.getenv("LISTENBRAINZ_TOKEN", "")  # secretscan:ignore
+        result = {
             "authenticated": authenticated,
             "user_id": user_id,
             "profile_built": profile_built,
             "profile_age_hours": profile_age,
-            "lastfm_configured": lastfm_configured,
-            "tools_healthy": authenticated and lastfm_configured,
+            "listenbrainz_token": bool(listenbrainz_token),
+            "tools_healthy": authenticated,
         }
+        if not listenbrainz_token:
+            result["notes"] = (
+                "LISTENBRAINZ_TOKEN not set (optional): top tracks use Deezer, then Spotify albums."
+            )
+        return result
     except Exception as e:
         log.error("status check failed: %s", _redact(e))
         return {"error": "status_check_failed", "details": _redact(e)}
@@ -181,17 +185,13 @@ def spotify_curator_refresh_profile(
 
 def spotify_curator_discover(
     tag: str = "indie rock",
-    period: str = "6month",
     limit: int = 30,
-    use_listenbrainz: bool = True,
 ) -> dict[str, Any]:
     """Find and rank emerging artists. Does NOT write to Spotify.
 
     Args:
-        tag: Last.fm tag to search
-        period: "overall" | "7day" | "1month" | "3month" | "6month" | "12month"
+        tag: MusicBrainz/ListenBrainz tag to search
         limit: max candidates to return (1-100)
-        use_listenbrainz: also use ListenBrainz ML-similar for cross-validation
 
     Returns:
         dict with ranked candidates, scores, and component breakdown
@@ -209,35 +209,28 @@ def spotify_curator_discover(
         if profile is None:
             return {"error": "profile_load_failed", "details": "Cache file unreadable."}
 
-        lfm = mods["LastfmClient"]()
-        if not lfm._api_key:
-            return {"error": "lastfm_not_configured", "details": "Set LASTFM_API_KEY in .env"}
-
-        artists = lfm.tag_get_top_artists(tag, period=period, limit=limit)
-        if not artists:
+        candidates = mods["candidates_for_tag"](tag, limit=limit)
+        if not candidates:
             return {
                 "tag": tag,
-                "period": period,
                 "candidates_count": 0,
                 "ranked": [],
                 "error": "no_results",
             }
 
-        candidates = [mods["Candidate"].from_lastfm(a, source=f"lastfm:tag:{tag}") for a in artists]
         candidates = mods["deduplicate_candidates"](candidates)
         ranked = mods["rank_artists"](candidates, profile, limit=limit)
 
         return {
             "tag": tag,
-            "period": period,
             "candidates_count": len(candidates),
             "ranked": [
                 {
                     "rank": i + 1,
                     "name": cand.name,
                     "score": round(score, 4),
-                    "lastfm_listeners": cand.lastfm_listeners,
-                    "tags": cand.lastfm_tags[:5],
+                    "listeners": cand.listeners,
+                    "tags": cand.tags[:5],
                     "score_breakdown": {k: round(v, 4) for k, v in components.items()},
                 }
                 for i, (cand, score, components) in enumerate(ranked)
@@ -300,21 +293,16 @@ def spotify_curator_generate_mood(
         # Use a tag hint per mood to bias discovery toward that aesthetic
         tag = mods["load_tuning"]().mood_tags[mood]  # tunable via update_tuning
 
-        lfm = mods["LastfmClient"]()
-        if not lfm._api_key:
-            return {"error": "lastfm_not_configured", "details": "Set LASTFM_API_KEY in .env"}
-
-        artists = lfm.tag_get_top_artists(tag, period="6month", limit=n_artists * 2)
-        if not artists:
+        candidates = mods["candidates_for_tag"](tag, limit=n_artists * 2)
+        if not candidates:
             return {"error": "no_artists_found", "details": f"No artists for tag {tag}"}
 
-        candidates = [mods["Candidate"].from_lastfm(a, source=f"lastfm:tag:{tag}") for a in artists]
         candidates = mods["deduplicate_candidates"](candidates)
         ranked = mods["rank_artists"](candidates, profile, limit=n_artists)
 
         sp = mods["get_spotify_client"]()
         api = mods["SpotifyAPIv2"](sp)
-        builder = mods["PlaylistBuilder"](api, top_tracks=lfm.artist_top_tracks)
+        builder = mods["PlaylistBuilder"](api, top_tracks=mods["top_track_names"])
 
         if name is None:
             week = datetime.now().strftime("%Y-W%V")
@@ -488,17 +476,18 @@ def spotify_curator_get_reports(
 
 TUNING_HELP = {
     "genre_match": "Weight of genre overlap with your profile (0-1).",
-    "emerging_signal": "Weight of a small Last.fm audience (0-1).",
+    "emerging_signal": "Weight of a small ListenBrainz audience (0-1).",
     "feature_match": "Weight of audio-feature similarity (0-1; mostly inactive, Spotify deprecated it).",
     "discovery_bonus": "Weight of having few albums (0-1).",
     "geo_bonus": "Weight of matching preferred_geo_tags (0-1).",
     "mainstream_penalty": "Penalty above the listener threshold (-1-0; more negative = more obscure).",
-    "mainstream_listener_threshold": "Last.fm listeners above which the penalty applies.",
+    "mainstream_listener_threshold": "ListenBrainz listeners above which the penalty applies.",
+    "emerging_listener_cap": "ListenBrainz listeners at which the emerging bonus reaches zero.",
     "penalty_steepness": "0 = flat penalty above threshold, 1 = grows with audience size.",
     "discovery_album_full_bonus": "Album count that still gets the full discovery bonus.",
     "discovery_album_zero_bonus": "Album count at which the discovery bonus reaches zero.",
     "preferred_geo_tags": "Local-scene tags that earn geo_bonus, e.g. ['finnish'].",
-    "mood_tags": "Last.fm tag that seeds each mood playlist.",
+    "mood_tags": "MusicBrainz/ListenBrainz tag that seeds each mood playlist.",
 }
 
 
@@ -575,13 +564,7 @@ TOOL_REGISTRY = {
                 "type": "object",
                 "properties": {
                     "tag": {"type": "string", "default": "indie rock"},
-                    "period": {
-                        "type": "string",
-                        "default": "6month",
-                        "enum": ["overall", "7day", "1month", "3month", "6month", "12month"],
-                    },
                     "limit": {"type": "integer", "default": 30, "minimum": 1, "maximum": 100},
-                    "use_listenbrainz": {"type": "boolean", "default": True},
                 },
                 "required": [],
             },

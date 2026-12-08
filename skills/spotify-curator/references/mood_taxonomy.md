@@ -20,8 +20,8 @@ path planned for v0.3.0+.
 **Genre signals:** indie pop, power pop, surf rock, feel-good folk, disco,
 afrobeats (filter out generic pop and EDM)
 
-**Source emphasis:** Last.fm `tag.getTopArtists(period='3month')` weighted
-toward recent scrobble growth (suggests rising feel-good hits).
+**Source emphasis:** ListenBrainz tag radio for the mood's tag, biased
+toward its recent popularity band (suggests rising feel-good hits).
 
 **Example picks:** Alvvays, girl in red, The Beths, Wet Leg, The Regrettes
 
@@ -59,8 +59,7 @@ Slowdive (slower tracks)
 IDM, experimental electronic, jazz fusion, krautrock
 
 **Source emphasis:** ListenBrainz ML-similar (algorithmic depth) +
-Last.fm `tag.getTopArtists(period='12month')` (signals that reward
-endurance, not just viral hits).
+ListenBrainz tag radio (signals that reward endurance, not just viral hits).
 
 **Example picks:** Tortoise, Black Midi, King Gizzard, Battles,
 Tosin Abasi, Daughters
@@ -99,7 +98,7 @@ Tim Hecker
 **Genre signals:** sadcore, slowcore, emo, indie folk, dream pop,
 chamber pop, singer-songwriter (introspective)
 
-**Source emphasis:** Last.fm tag `sad`, `melancholy`. Reddit's
+**Source emphasis:** ListenBrainz/MusicBrainz tags `sad`, `melancholy`. Reddit's
 r/indieheads "FRESH" threads surface these frequently.
 
 **Example picks:** Phoebe Bridgers, Big Thief, Julien Baker, Elliott Smith,
@@ -119,8 +118,8 @@ Adrianne Lenker, Mitski
 **Genre signals:** punk, post-hardcore, garage rock, electronic (high-BPM),
 breakcore, drum & bass, hardcore techno
 
-**Source emphasis:** Last.fm `tag.getTopArtists(period='1month')` for
-freshness. Cross-reference with Bandcamp for underground hardcore.
+**Source emphasis:** ListenBrainz tag radio for freshness. Cross-reference
+with MusicBrainz tags for underground hardcore.
 
 **Example picks:** IDLES, Fontaines D.C., Speed, JPEGMAFIA, SOPHIE,
 100 gecs, Lingua Ignota
@@ -136,7 +135,7 @@ For each candidate artist:
    above — each mood is a 5D region in audio feature space)
 4. Edge cases (artist with no audio features): fall back to genre tag
    matching against each mood's preferred tags
-5. If still ambiguous: assign to the mood with the highest Last.fm tag
+5. If still ambiguous: assign to the mood with the highest tag
    overlap
 
 This is imperfect. The v0.3.0+ LLM-based path will use a small local

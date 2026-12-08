@@ -350,10 +350,12 @@ class TestProfileBuilder:
         assert library_calls[0][1].get("type") == "album"
 
 
-class TestLastfmGenreFallback:
-    def test_fills_missing_genres_from_lastfm(self):
-        lastfm = MagicMock(_api_key="fake")
-        lastfm.artist_tags.side_effect = lambda name: {"A": ["dream pop", "shoegaze"]}.get(name, [])
+class TestMusicBrainzGenreFallback:
+    def test_fills_missing_genres_from_musicbrainz(self):
+        brainz = MagicMock()
+        brainz.get_tags_by_name.side_effect = lambda name: {"A": ["dream pop", "shoegaze"]}.get(
+            name, []
+        )
         tr = {
             "short_term": TimeRangeData(
                 "short_term",
@@ -364,8 +366,8 @@ class TestLastfmGenreFallback:
                 ],
             )
         }
-        builder = ProfileBuilder(MagicMock(), user_id="u", lastfm=lastfm)
-        builder._fill_genres_from_lastfm(tr)
+        builder = ProfileBuilder(MagicMock(), user_id="u", musicbrainz=brainz)
+        builder._fill_genres_from_musicbrainz(tr)
         assert tr["short_term"].artists[0].genres == ["dream pop", "shoegaze"]
         assert tr["short_term"].artists[1].genres == ["jazz"]  # Spotify genres kept
-        lastfm.artist_tags.assert_called_once_with("A")
+        brainz.get_tags_by_name.assert_called_once_with("A")

@@ -48,10 +48,10 @@ def sample_candidates():
             name=f"Artist {i}",
             mbid=f"mbid-{i}",
             genres=["indie rock"],
-            lastfm_listeners=5000 + i * 1000,
-            lastfm_tags=["indie rock"],
+            listeners=5000 + i * 1000,
+            tags=["indie rock"],
             album_count=2,
-            source="lastfm:tag",
+            source="musicbrainz:tag",
         )
         for i in range(3)
     ]
@@ -347,8 +347,8 @@ class TestWriteToSpotify:
             builder.write_to_spotify(pl)
 
 
-class TestTrackChoiceByLastfm:
-    """Spotify has no popularity any more; Last.fm play counts pick the tracks."""
+class TestTrackChoiceByExternalSource:
+    """Spotify has no popularity any more; ListenBrainz/Deezer top tracks pick the tracks."""
 
     @staticmethod
     def _hit(name, artist_id="sid"):
@@ -359,7 +359,7 @@ class TestTrackChoiceByLastfm:
             "artists": [{"id": artist_id}],
         }
 
-    def test_searches_lastfm_top_tracks_by_artist_id(self, mock_api):
+    def test_searches_external_top_tracks_by_artist_id(self, mock_api):
         api, sp = mock_api
         results = {
             "Breadcrumb Trail": [
@@ -377,7 +377,7 @@ class TestTrackChoiceByLastfm:
         assert [t["name"] for t in tracks] == ["Breadcrumb Trail", "Nosferatu Man - Remastered"]
         api.artist_top_tracks_via_albums.assert_not_called()
 
-    def test_fills_from_albums_when_lastfm_has_too_few(self, mock_api):
+    def test_fills_from_albums_when_external_tracks_are_too_few(self, mock_api):
         api, sp = mock_api
         sp._get.return_value = {"tracks": {"items": []}}
         builder = PlaylistBuilder(api, min_request_interval=0, top_tracks=lambda a: ["Gone"])

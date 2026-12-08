@@ -56,6 +56,20 @@ def _base_title(name: str) -> str:
     return re.split(r" - | \(| \[", name.lower(), maxsplit=1)[0].strip()
 
 
+def top_track_names(candidate: Candidate) -> list[str]:
+    """Most-listened track names: ListenBrainz (token) -> Deezer (keyless) -> [].
+
+    An empty list lets PlaylistBuilder fall back to Spotify's album order.
+    """
+    from src.discovery.sources.deezer import DeezerClient
+    from src.discovery.sources.listenbrainz import ListenBrainzClient
+
+    names = ListenBrainzClient().get_top_recordings(candidate.mbid or "", limit=5)
+    if not names:
+        names = DeezerClient().top_tracks(candidate.name, limit=5)
+    return names
+
+
 class PlaylistBuilder:
     """Build a Spotify playlist from ranked candidates.
 
@@ -72,10 +86,10 @@ class PlaylistBuilder:
         self,
         api: SpotifyAPIv2,
         min_request_interval: float = 0.1,
-        top_tracks: Callable[[str], list[str]] | None = None,
+        top_tracks: Callable[[Candidate], list[str]] | None = None,
     ):
-        """top_tracks: artist name -> track names, most played first (e.g. Last.fm). Spotify no
-        longer reports popularity, so without it tracks come in Spotify's album order."""
+        """top_tracks: candidate -> track names, most listened first (see top_track_names).
+        Spotify no longer reports popularity, so without it tracks come in album order."""
         self._api = api
         self._top_tracks = top_tracks
         self._min_interval = min_request_interval
@@ -134,12 +148,13 @@ class PlaylistBuilder:
     # 2. Fetch top tracks per artist
     # ────────────────────────────────────────────────────────────
 
-    def _known_tracks(self, artist: str, artist_id: str, n: int) -> list[dict]:
+    def _known_tracks(self, candidate: Candidate, artist_id: str, n: int) -> list[dict]:
         """The artist's most-played songs (per top_tracks), found on Spotify by exact artist ID."""
         if not self._top_tracks:
             return []
+        artist = candidate.name
         found: list[dict] = []
-        for title in self._top_tracks(artist)[: n * 3]:
+        for title in self._top_tracks(candidate)[: n * 3]:
             if len(found) == n:
                 break
             self._throttle()
@@ -182,7 +197,7 @@ class PlaylistBuilder:
         for c, sid in resolved:
             try:
                 self._throttle()
-                tracks = self._known_tracks(c.name, sid, tracks_per_artist)
+                tracks = self._known_tracks(c, sid, tracks_per_artist)
                 if len(tracks) < tracks_per_artist:
                     self._throttle()
                     have = {t["id"] for t in tracks}

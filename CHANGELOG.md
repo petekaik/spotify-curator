@@ -11,8 +11,18 @@ matching section below as a GitHub release.
   N of M playlists` line when a non-dry run builds fewer playlists than moods, instead of
   reporting success on an empty gift (issue #23).
 - Credential values (`api_key`, `token`, `secret`, …) are redacted from exception text before it
-  reaches warnings, `playlists.json`, `report.md` or the logs, so a failing Last.fm URL no longer
+  reaches warnings, `playlists.json`, `report.md` or the logs, so a failing API URL no longer
   leaks the API key (issue #23).
+
+### Changed
+- Discovery no longer uses Last.fm (its API now needs paid Pro). Candidates come from ListenBrainz
+  tag radio plus MusicBrainz tag search, and profile genres from MusicBrainz tags. Top tracks come
+  from ListenBrainz when `LISTENBRAINZ_TOKEN` is set, then Deezer, then Spotify album order.
+  Ranking thresholds are now on the ListenBrainz listener scale (`mainstream_listener_threshold`
+  1,250, `emerging_listener_cap` 50,000), set from a live comparison with the old Last.fm counts; the
+  ranker eval keeps its Last.fm-scale snapshot and pins the old values. `LASTFM_API_KEY`
+  is replaced by the optional `LISTENBRAINZ_TOKEN`, and `discover lastfm` is now `discover tag`
+  (issue #23).
 
 ## [0.4.0] - 2026-12-04
 

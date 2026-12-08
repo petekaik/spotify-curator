@@ -165,14 +165,14 @@ class TestWeeklyReport:
                     "n_tracks": 20,
                 },
             ],
-            sources=["lastfm", "musicbrainz"],
+            sources=["listenbrainz", "musicbrainz"],
         )
         md = report.to_markdown()
         assert "cheerful" in md
         assert "calming" in md
         assert "open.spotify.com" in md
         assert "300.0s" in md
-        assert "lastfm" in md
+        assert "listenbrainz" in md
         assert "musicbrainz" in md
 
     def test_report_with_errors(self):
@@ -289,7 +289,7 @@ class TestWeeklyDigestWorkflow:
 
         def fake_mood(mood, dry_run=False):
             if mood == "focus":
-                return {"error": "lastfm_down", "details": "API down"}
+                return {"error": "listenbrainz_down", "details": "API down"}
             return _mood_result(mood, dry_run)
 
         with patch(
@@ -301,14 +301,14 @@ class TestWeeklyDigestWorkflow:
         meta = _read_meta(tmp_path, result)
         assert len(meta["playlists"]) == 5
         assert "focus" not in [p["mood"] for p in meta["playlists"]]
-        assert any("lastfm_down" in w for w in result["warnings"])
+        assert any("listenbrainz_down" in w for w in result["warnings"])
 
     def test_a_mood_that_raises_warns_but_does_not_stop_the_run(self, tmp_path):
         """A raised exception is handled like a returned error."""
 
         def fake_mood(mood, dry_run=False):
             if mood == "focus":
-                raise RuntimeError("lastfm exploded")
+                raise RuntimeError("listenbrainz exploded")
             return _mood_result(mood, dry_run)
 
         with patch(
@@ -319,7 +319,7 @@ class TestWeeklyDigestWorkflow:
 
         meta = _read_meta(tmp_path, result)
         assert len(meta["playlists"]) == 5
-        assert any("lastfm exploded" in w for w in result["warnings"])
+        assert any("listenbrainz exploded" in w for w in result["warnings"])
 
     def test_failing_refresh_falls_back_to_cached_profile(self, tmp_path):
         """Criterion 4: refresh failure warns, still runs, never raises."""
@@ -402,7 +402,7 @@ class TestWeeklyDigestWorkflow:
 
         def fake_mood(mood, dry_run=False):
             if mood == "focus":
-                return {"error": "lastfm_403", "details": "Forbidden"}
+                return {"error": "listenbrainz_403", "details": "Forbidden"}
             return _mood_result(mood, dry_run)
 
         with (
@@ -422,14 +422,14 @@ class TestWeeklyDigestWorkflow:
         assert result["playlists_generated"] == len(VALID_MOODS) - 1
 
     def test_secret_query_params_are_redacted_from_reports(self, tmp_path):
-        """Issue #23: the failing Last.fm URL carries api_key= into reports."""
-        leaked = "LASTFM_API_KEY_VALUE"
+        """Issue #23: a failing URL must not carry api_key= into reports."""
+        leaked = "SECRET_TOKEN_VALUE"
 
         def fake_mood(mood, dry_run=False):
             raise RuntimeError(
                 "403 Client Error for url: "
-                f"https://ws.audioscrobbler.com/2.0/?method=tag.getTopArtists"
-                f"&api_key={leaked}&format=json"
+                f"https://api.listenbrainz.org/1/lb-radio/tags"
+                f"?tag=indie&token={leaked}"
             )
 
         with patch(

@@ -67,7 +67,7 @@ def _ok(result: dict[str, Any]) -> dict[str, Any]:
 
 @server.tool(annotations=READS)
 def get_status() -> dict[str, Any]:
-    """Spotify authentication, taste-profile age and Last.fm configuration."""
+    """Spotify authentication, taste-profile age and ListenBrainz token status."""
     return _ok(t.spotify_curator_status())
 
 
@@ -84,13 +84,12 @@ def refresh_profile(
 @server.tool(annotations=READS)
 def discover(
     tag: Annotated[
-        str, Field(description="Last.fm tag, e.g. 'stoner rock', 'shoegaze'.")
+        str, Field(description="MusicBrainz/ListenBrainz tag, e.g. 'stoner rock', 'shoegaze'.")
     ] = "indie rock",
-    period: Literal["overall", "7day", "1month", "3month", "6month", "12month"] = "6month",
     limit: Annotated[int, Field(ge=1, le=100)] = 30,
 ) -> dict[str, Any]:
     """Find and rank emerging artists for a tag against the taste profile. Never writes to Spotify."""
-    return _ok(t.spotify_curator_discover(tag=tag, period=period, limit=limit))
+    return _ok(t.spotify_curator_discover(tag=tag, limit=limit))
 
 
 @server.tool(annotations=WRITES_SPOTIFY)

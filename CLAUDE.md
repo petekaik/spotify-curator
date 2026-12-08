@@ -16,7 +16,7 @@ spotify-curator --help                          # CLI
 
 - `src/spotify/`: OAuth and the Spotify Web API wrapper (`api_v2.py`)
 - `src/analyzer/`: taste profile from top artists/tracks, Parquet cache
-- `src/discovery/`: sources (Last.fm, ListenBrainz, MusicBrainz, Reddit) and `ranking.py`
+- `src/discovery/`: sources (ListenBrainz, MusicBrainz, Deezer, Reddit) and `ranking.py`
 - `src/playlist/`: resolve candidates, pick tracks, shuffle, write to Spotify
 - `src/cli/`: Typer CLI; `src/hermes_skill/`: the same pipeline as agent tools; `src/mcp_server.py`:
   those tools over MCP; `src/daemon/`: scheduler (digest is a stub)

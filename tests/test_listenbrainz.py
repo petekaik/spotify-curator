@@ -5,6 +5,8 @@ Uses mocked HTTP responses to verify request shape and parsing.
 
 from unittest.mock import MagicMock, patch
 
+import requests
+
 from src.discovery.sources.listenbrainz import (
     ListenBrainzClient,
     SimilarArtist,
@@ -246,3 +248,96 @@ class TestConvenience:
             result = find_similar_to_artists(["seed-mbid"])
         assert len(result) == 1
         instance.get_similar_artists.assert_called_once_with(["seed-mbid"])
+
+
+# ────────────────────────────────────────────────────────────
+# Main-API additions: tag radio, popularity, top recordings
+# ────────────────────────────────────────────────────────────
+
+
+def _client(tmp_path, token=""):
+    """A client with a mocked session and no real throttling or caching."""
+    client = ListenBrainzClient(
+        cache_dir=tmp_path,
+        cache_ttl_seconds=0,
+        min_request_interval=0,
+        token=token,
+    )
+    client._session = MagicMock()
+    return client
+
+
+def _response(payload, error=None):
+    resp = MagicMock()
+    resp.json.return_value = payload
+    if error is not None:
+        resp.raise_for_status.side_effect = error
+    return resp
+
+
+class TestTopRecordings:
+    def test_without_token_returns_empty_without_a_request(self, tmp_path):
+        client = _client(tmp_path, token="")
+        assert client.get_top_recordings("mbid-1") == []
+        client._session.get.assert_not_called()
+
+    def test_without_artist_mbid_returns_empty(self, tmp_path):
+        client = _client(tmp_path, token="tok")
+        assert client.get_top_recordings("") == []
+        client._session.get.assert_not_called()
+
+    def test_sends_token_header_and_parses_names(self, tmp_path):
+        client = _client(tmp_path, token="tok")
+        client._session.get.return_value = _response(
+            [
+                {"recording_name": "Track A"},
+                {"recording_name": "Track B"},
+                {"recording_name": ""},
+            ]
+        )
+        assert client.get_top_recordings("mbid-1", limit=1) == ["Track A"]
+        url = client._session.get.call_args.args[0]
+        assert "top-recordings-for-artist/mbid-1" in url
+        assert client._session.get.call_args.kwargs["headers"] == {"Authorization": "Token tok"}
+
+    def test_http_error_falls_back_to_empty(self, tmp_path):
+        client = _client(tmp_path, token="tok")
+        client._session.get.return_value = _response({}, error=requests.HTTPError("503"))
+        assert client.get_top_recordings("mbid-1") == []
+
+
+class TestTagRadioAndPopularity:
+    def test_recording_ids_for_tag_sends_count_and_parses(self, tmp_path):
+        client = _client(tmp_path)
+        client._session.get.return_value = _response(
+            [
+                {"recording_mbid": "r1"},
+                {"recording_mbid": None},
+                {"recording_mbid": "r2"},
+            ]
+        )
+        assert client.get_recording_ids_for_tag("sadcore", count=7) == ["r1", "r2"]
+        url = client._session.get.call_args.args[0]
+        assert "lb-radio/tags" in url
+        assert "tag=sadcore" in url
+        assert "count=7" in url
+
+    def test_artist_popularity_maps_counts(self, tmp_path):
+        client = _client(tmp_path)
+        client._session.post.return_value = _response(
+            [
+                {"artist_mbid": "a1", "total_user_count": 5, "total_listen_count": 50},
+                {"artist_mbid": "a2", "total_user_count": None, "total_listen_count": None},
+            ]
+        )
+        assert client.get_artist_popularity(["a1", "a2", ""]) == {
+            "a1": {"listeners": 5, "playcount": 50},
+            "a2": {"listeners": 0, "playcount": 0},
+        }
+        body = client._session.post.call_args.kwargs["json"]
+        assert body == {"artist_mbids": ["a1", "a2"]}
+
+    def test_artist_popularity_empty_input_makes_no_request(self, tmp_path):
+        client = _client(tmp_path)
+        assert client.get_artist_popularity([]) == {}
+        client._session.post.assert_not_called()

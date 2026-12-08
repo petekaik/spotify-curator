@@ -38,15 +38,16 @@ class ProfileBuilder:
     one. This makes it testable with mocks.
     """
 
-    def __init__(self, api: SpotifyAPIv2, user_id: str | None = None, lastfm=None):
+    def __init__(self, api: SpotifyAPIv2, user_id: str | None = None, musicbrainz=None):
         """Initialize with a SpotifyAPIv2 instance.
 
         Args:
             api: authenticated SpotifyAPIv2 wrapper
             user_id: Spotify user ID (auto-fetched if None)
+            musicbrainz: optional MusicBrainzClient (defaults to one with a disk cache)
         """
         self._api = api
-        self._lastfm = lastfm
+        self._musicbrainz = musicbrainz
         self._user_id = user_id or self._fetch_user_id()
         log.info(f"ProfileBuilder initialized for user {self._user_id}")
 
@@ -82,7 +83,7 @@ class ProfileBuilder:
             features_by_track_raw if isinstance(features_by_track_raw, dict) else {}
         )
 
-        self._fill_genres_from_lastfm(time_ranges)
+        self._fill_genres_from_musicbrainz(time_ranges)
         artist_weights = compute_artist_weights(time_ranges)
         genre_weights = compute_genre_weights(time_ranges, artist_weights)
         centroid = compute_features_centroid(features_by_track, time_ranges, artist_weights)
@@ -112,25 +113,25 @@ class ProfileBuilder:
         )
         return profile
 
-    def _fill_genres_from_lastfm(self, time_ranges: dict) -> None:
-        """Spotify no longer returns artist genres for this app; use Last.fm top tags instead."""
+    def _fill_genres_from_musicbrainz(self, time_ranges: dict) -> None:
+        """Spotify no longer returns artist genres for this app; use MusicBrainz tags instead.
+
+        One search request per artist (tags come back with the search result), cached on disk.
+        """
         missing = {a.name for td in time_ranges.values() for a in td.artists if not a.genres}
         if not missing:
             return
-        lastfm = self._lastfm
-        if lastfm is None:
-            from src.discovery.sources.lastfm import LastfmClient
+        brainz = self._musicbrainz
+        if brainz is None:
+            from src.discovery.sources.musicbrainz import MusicBrainzClient
 
-            lastfm = LastfmClient()
-        if not lastfm._api_key:
-            log.warning("No Spotify genres and no LASTFM_API_KEY: profile will have no genres")
-            return
+            brainz = MusicBrainzClient()
         tags: dict[str, list[str]] = {}
         for name in missing:
             try:
-                tags[name] = lastfm.artist_tags(name)
+                tags[name] = brainz.get_tags_by_name(name)
             except Exception as e:
-                log.debug(f"Last.fm tags failed for {name}: {e}")
+                log.debug(f"MusicBrainz tags failed for {name}: {e}")
         for td in time_ranges.values():
             for a in td.artists:
                 if not a.genres:

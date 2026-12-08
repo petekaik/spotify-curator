@@ -186,7 +186,7 @@ def run_weekly_digest(
             )
         report.playlists_generated = len(report.playlists)
         if report.playlists:
-            report.sources.append("lastfm")
+            report.sources.append("listenbrainz")
 
         # 3. Save the shared report format + a human-readable report
         report.finished_at = datetime.now()

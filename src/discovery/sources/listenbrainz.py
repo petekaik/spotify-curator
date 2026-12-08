@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +28,11 @@ from src.config import DATA_DIR
 log = logging.getLogger(__name__)
 
 LABS_BASE = "https://labs.api.listenbrainz.org"
+API_BASE = "https://api.listenbrainz.org/1"
 DEFAULT_CACHE_DIR = DATA_DIR / "listenbrainz_cache"
+
+# ListenBrainz blocks requests without a User-Agent naming the app and a contact URL.
+USER_AGENT = "spotify-curator/0.4.0 ( https://github.com/petekaik/spotify-curator )"
 
 
 @dataclass
@@ -56,12 +61,16 @@ class ListenBrainzClient:
         cache_dir: Path = DEFAULT_CACHE_DIR,
         cache_ttl_seconds: int = 7 * 24 * 3600,
         min_request_interval: float = 1.0,  # 1 req/s (be polite)
+        token: str | None = None,
     ):
         self._cache_dir = cache_dir
         self._cache_ttl = cache_ttl_seconds
         self._min_interval = min_request_interval
         self._last_request = 0.0
+        # Optional; only top-recordings-for-artist needs it (without it: Deezer, then Spotify).
+        self._token = token if token is not None else os.getenv("LISTENBRAINZ_TOKEN", "")
         self._session = requests.Session()
+        self._session.headers["User-Agent"] = USER_AGENT
         self._cache_dir.mkdir(parents=True, exist_ok=True)
 
     def _throttle(self) -> None:
@@ -96,10 +105,16 @@ class ListenBrainzClient:
         except OSError as e:
             log.debug(f"Cache write failed: {e}")
 
-    def _get(self, endpoint: str, params: dict | None = None) -> dict:
+    def _get(
+        self,
+        endpoint: str,
+        params: dict | None = None,
+        base: str = LABS_BASE,
+        headers: dict | None = None,
+    ) -> dict:
         """GET request with caching and throttling."""
         params = params or {}
-        cache_key = f"GET {endpoint} {json.dumps(params, sort_keys=True)}"
+        cache_key = f"GET {base}{endpoint} {json.dumps(params, sort_keys=True)}"
 
         cached = self._get_cached(cache_key)
         if cached is not None:
@@ -107,20 +122,20 @@ class ListenBrainzClient:
             return cached
 
         self._throttle()
-        url = f"{LABS_BASE}{endpoint}"
+        url = f"{base}{endpoint}"
         if params:
             url += f"?{urlencode(params)}"
 
         log.debug(f"ListenBrainz GET {url}")
-        resp = self._session.get(url, timeout=15)
+        resp = self._session.get(url, timeout=15, headers=headers)
         resp.raise_for_status()
         data = resp.json()
         self._save_cache(cache_key, data)
         return data
 
-    def _post(self, endpoint: str, body: dict) -> dict:
+    def _post(self, endpoint: str, body: dict, base: str = LABS_BASE) -> dict:
         """POST request with caching and throttling."""
-        cache_key = f"POST {endpoint} {json.dumps(body, sort_keys=True)}"
+        cache_key = f"POST {base}{endpoint} {json.dumps(body, sort_keys=True)}"
 
         cached = self._get_cached(cache_key)
         if cached is not None:
@@ -128,7 +143,7 @@ class ListenBrainzClient:
             return cached
 
         self._throttle()
-        url = f"{LABS_BASE}{endpoint}"
+        url = f"{base}{endpoint}"
         log.debug(f"ListenBrainz POST {url} {body}")
         resp = self._session.post(url, json=body, timeout=15)
         resp.raise_for_status()
@@ -249,6 +264,68 @@ class ListenBrainzClient:
             )
         return releases
 
+    # ────────────────────────────────────────────────────────────
+    # Tag radio, popularity and top tracks (api.listenbrainz.org)
+    # ────────────────────────────────────────────────────────────
+
+    def get_recording_ids_for_tag(
+        self,
+        tag: str,
+        count: int = 50,
+        pop_begin: float = 0,
+        pop_end: float = 50,
+    ) -> list[str]:
+        """Recording MBIDs in a tag's popularity band (keyless).
+
+        The band is a percentage (0-100): a low band keeps the tag's long
+        tail, which is where emerging artists live.
+        """
+        data = self._get(
+            "/lb-radio/tags",
+            {"tag": tag, "count": count, "pop_begin": pop_begin, "pop_end": pop_end},
+            base=API_BASE,
+        )
+        return [item["recording_mbid"] for item in data if item.get("recording_mbid")]
+
+    def get_artist_popularity(self, mbids: list[str]) -> dict[str, dict[str, int]]:
+        """ListenBrainz listen/user counts per artist MBID (keyless).
+
+        Returns {mbid: {"listeners": unique users, "playcount": total listens}}.
+        Unknown artists come back null and are reported as 0.
+        """
+        mbids = [m for m in mbids if m]
+        if not mbids:
+            return {}
+        data = self._post("/popularity/artist", {"artist_mbids": mbids}, base=API_BASE)
+        return {
+            item["artist_mbid"]: {
+                "listeners": int(item.get("total_user_count") or 0),
+                "playcount": int(item.get("total_listen_count") or 0),
+            }
+            for item in data
+            if item.get("artist_mbid")
+        }
+
+    def get_top_recordings(self, artist_mbid: str, limit: int = 5) -> list[str]:
+        """The artist's most-listened recordings by name.
+
+        Needs LISTENBRAINZ_TOKEN; without one (or on any failure) returns []
+        so the caller falls back to Deezer, then Spotify albums.
+        """
+        if not artist_mbid or not self._token:
+            return []
+        try:
+            data = self._get(
+                f"/popularity/top-recordings-for-artist/{artist_mbid}",
+                base=API_BASE,
+                headers={"Authorization": f"Token {self._token}"},
+            )
+        except requests.HTTPError as e:
+            log.warning(f"ListenBrainz top recordings failed for {artist_mbid}: {e}")
+            return []
+        names = [item.get("recording_name") for item in data if item.get("recording_name")]
+        return names[:limit]
+
 
 # Convenience function
 def find_similar_to_artists(
@@ -257,7 +334,7 @@ def find_similar_to_artists(
 ) -> list[SimilarArtist]:
     """One-shot helper: find artists similar to given MBIDs.
 
-    Note: api_key_unused is for API uniformity with LastfmClient.
+    Note: api_key_unused is kept for API uniformity with older callers.
     """
     client = ListenBrainzClient()
     return client.get_similar_artists(mbids)

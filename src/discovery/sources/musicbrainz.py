@@ -8,7 +8,7 @@ MusicBrainz is the most comprehensive open music database. It has:
 Used as the **secondary** discovery source because:
 - Better genre data than Spotify (Spotify is deprecating genre data)
 - No rate limits to speak of (1 req/sec is the polite recommendation)
-- Works for "obscure but established" artists that Last.fm might miss
+- Works for "obscure but established" artists that other sources might miss
 """
 
 from __future__ import annotations
@@ -127,7 +127,17 @@ class MusicBrainzClient:
         self._throttle()
         method = getattr(musicbrainzngs, method_name)
         log.debug(f"MusicBrainz call: {method_name}(args={args}, kwargs={kwargs})")
-        result = method(*args, **kwargs)
+        # MusicBrainz answers 503 when it is busy; retry with backoff.
+        for attempt in range(3):
+            try:
+                result = method(*args, **kwargs)
+                break
+            except (musicbrainzngs.WebServiceError, musicbrainzngs.NetworkError) as e:
+                if attempt == 2:
+                    raise
+                delay = 2 * (attempt + 1)
+                log.warning(f"MusicBrainz {method_name} failed ({e}); retrying in {delay}s")
+                time.sleep(delay)
         # musicbrainzngs returns mbxml.Response or similar — convert to dict
         if hasattr(result, "to_dict"):
             result = result.to_dict()
@@ -188,6 +198,39 @@ class MusicBrainzClient:
         result = self._call("search_artists", query=query, limit=limit, offset=offset)
         artists_raw = result.get("artist-list", [])
         return [self._parse_artist(a, minimal=True) for a in artists_raw]
+
+    def search_artists_with_tags(self, query: str, limit: int = 5) -> list[MusicBrainzArtist]:
+        """Search artists and keep the tags that search results already carry.
+
+        One request per artist name, unlike search + get_artist_by_mbid.
+        """
+        result = self._call("search_artists", query=query, limit=limit)
+        return [self._parse_artist(a) for a in result.get("artist-list", [])]
+
+    def get_tags_by_name(self, name: str) -> list[str]:
+        """Top tags for the best name match (single search request)."""
+        safe = name.replace('"', " ")
+        results = self.search_artists_with_tags(f'artist:"{safe}"', limit=1)
+        return self.get_top_tags(results[0], 10) if results else []
+
+    def get_recording_artist(self, recording_mbid: str) -> tuple[str, str] | None:
+        """(artist name, artist MBID) for a recording, or None.
+
+        Used to turn ListenBrainz tag-radio recordings into artist candidates.
+        """
+        if not recording_mbid:
+            return None
+        try:
+            result = self._call("get_recording_by_id", recording_mbid, includes=["artist-credits"])
+        except Exception as e:
+            log.warning(f"get_recording_artist({recording_mbid}) failed: {e}")
+            return None
+        credits = result.get("recording", {}).get("artist-credit", []) or []
+        for credit in credits:
+            artist = credit.get("artist") or {}
+            if artist.get("id") and artist.get("name"):
+                return artist["name"], artist["id"]
+        return None
 
     def search_artists_by_tag(
         self,

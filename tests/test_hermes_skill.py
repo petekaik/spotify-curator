@@ -45,7 +45,7 @@ class TestStatus:
         assert result["user_id"] == "user123"
         assert result["profile_built"] is True
         assert result["profile_age_hours"] == 3.5
-        assert result["lastfm_configured"] is True
+        assert result["listenbrainz_token"] is True
         assert result["tools_healthy"] is True
 
     def test_status_not_authenticated(self):
@@ -62,8 +62,25 @@ class TestStatus:
                 result = spotify_curator_status()
         assert result["authenticated"] is False
         assert result["profile_built"] is False
-        assert result["lastfm_configured"] is False
+        assert result["listenbrainz_token"] is False
         assert result["tools_healthy"] is False
+
+    def test_missing_token_is_healthy_with_a_note(self):
+        """LISTENBRAINZ_TOKEN is optional: no token still means healthy."""
+        with patch("src.hermes_skill.tools._import_spotify_curator") as mock_import:
+            mods = {
+                "is_authenticated": lambda: True,
+                "get_current_user_id": lambda: "user123",
+                "profile_exists": lambda p: True,
+                "profile_age_hours": lambda p: 1.0,
+                "PROFILE_PATH": "/tmp/profile",
+            }
+            mock_import.return_value = mods
+            with patch("os.getenv", return_value=""):
+                result = spotify_curator_status()
+        assert result["tools_healthy"] is True
+        assert result["listenbrainz_token"] is False
+        assert "Deezer" in result["notes"]
 
     def test_status_returns_error_on_exception(self):
         with patch("src.hermes_skill.tools._import_spotify_curator", side_effect=Exception("boom")):
@@ -164,7 +181,6 @@ class TestDiscover:
 
         from src.analyzer.types import UserProfile
         from src.discovery.ranking import Candidate
-        from src.discovery.sources.lastfm import LastfmArtist
 
         profile = UserProfile(
             user_id="u1",
@@ -176,26 +192,18 @@ class TestDiscover:
                 "profile_exists": lambda p: True,
                 "load_profile": lambda p: profile,
                 "PROFILE_PATH": "/tmp",
-                "LastfmClient": MagicMock(
-                    return_value=MagicMock(
-                        _api_key="fake",
-                        tag_get_top_artists=MagicMock(
-                            return_value=[
-                                LastfmArtist(
-                                    name="Artist 1", listeners=1000, mbid="m1", tags=["indie"]
-                                ),
-                            ]
-                        ),
-                    )
+                "candidates_for_tag": MagicMock(
+                    return_value=[
+                        Candidate(name="Artist 1", listeners=1000, mbid="m1", tags=["indie"]),
+                    ]
                 ),
-                "Candidate": Candidate,  # use the real class
                 "deduplicate_candidates": lambda c: c,
                 "rank_artists": lambda cands, prof, limit: [
                     (cands[0], 0.85, {"genre_match": 0.5, "emerging_signal": 0.3}),
                 ],
             }
             mock_import.return_value = mods
-            result = spotify_curator_discover(tag="indie", period="6month")
+            result = spotify_curator_discover(tag="indie")
         assert result["tag"] == "indie"
         assert result["candidates_count"] == 1
         assert result["ranked"][0]["name"] == "Artist 1"
@@ -212,7 +220,7 @@ class TestDiscover:
             result = spotify_curator_discover()
         assert result["error"] == "profile_not_built"
 
-    def test_discover_no_lastfm_key(self):
+    def test_discover_no_candidates(self):
         from datetime import datetime
 
         from src.analyzer.types import UserProfile
@@ -223,11 +231,11 @@ class TestDiscover:
                 "profile_exists": lambda p: True,
                 "load_profile": lambda p: profile,
                 "PROFILE_PATH": "/tmp",
-                "LastfmClient": MagicMock(return_value=MagicMock(_api_key="")),
+                "candidates_for_tag": MagicMock(return_value=[]),
             }
             mock_import.return_value = mods
             result = spotify_curator_discover()
-        assert result["error"] == "lastfm_not_configured"
+        assert result["error"] == "no_results"
 
 
 # ────────────────────────────────────────────────────────────
@@ -264,16 +272,12 @@ class TestGenerateMood:
                 "profile_exists": lambda p: True,
                 "load_profile": lambda p: profile,
                 "PROFILE_PATH": "/tmp",
-                "LastfmClient": MagicMock(
-                    return_value=MagicMock(
-                        _api_key="fake",
-                        tag_get_top_artists=MagicMock(return_value=[]),
-                    )
-                ),
+                "candidates_for_tag": MagicMock(return_value=[]),
                 "get_spotify_client": MagicMock(),
                 "load_tuning": TuningConfig,
                 "SpotifyAPIv2": MagicMock(),
                 "PlaylistBuilder": MagicMock(),
+                "top_track_names": MagicMock(return_value=[]),
             }
             mock_import.return_value = mods
             result = spotify_curator_generate_mood(mood="calming", n_artists=10)
@@ -286,7 +290,6 @@ class TestGenerateMood:
 
         from src.analyzer.types import UserProfile
         from src.discovery.ranking import Candidate
-        from src.discovery.sources.lastfm import LastfmArtist
         from src.playlist.builder import BuiltPlaylist, PlaylistTrack
 
         profile = UserProfile(
@@ -294,9 +297,10 @@ class TestGenerateMood:
             updated_at=datetime.now(),
             genre_weights={"ambient": 1.0},
         )
-        Candidate(name="A1", lastfm_listeners=1000, lastfm_tags=["ambient"], mbid="m1")
-        Candidate(name="A2", lastfm_listeners=2000, lastfm_tags=["ambient"], mbid="m2")
-        Candidate(name="A3", lastfm_listeners=3000, lastfm_tags=["ambient"], mbid="m3")
+        candidates = [
+            Candidate(name=f"A{i}", listeners=1000 * i, tags=["ambient"], mbid=f"m{i}")
+            for i in (1, 2, 3)
+        ]
         mock_playlist = BuiltPlaylist(
             name="Test",
             description="",
@@ -314,24 +318,7 @@ class TestGenerateMood:
                 "profile_exists": lambda p: True,
                 "load_profile": lambda p: profile,
                 "PROFILE_PATH": "/tmp",
-                "LastfmClient": MagicMock(
-                    return_value=MagicMock(
-                        _api_key="fake",
-                        tag_get_top_artists=MagicMock(
-                            return_value=[
-                                LastfmArtist(
-                                    name="A1", listeners=1000, mbid="m1", tags=["ambient"]
-                                ),
-                                LastfmArtist(
-                                    name="A2", listeners=2000, mbid="m2", tags=["ambient"]
-                                ),
-                                LastfmArtist(
-                                    name="A3", listeners=3000, mbid="m3", tags=["ambient"]
-                                ),
-                            ]
-                        ),
-                    )
-                ),
+                "candidates_for_tag": MagicMock(return_value=candidates),
                 "get_spotify_client": MagicMock(),
                 "load_tuning": TuningConfig,
                 "SpotifyAPIv2": MagicMock(),
@@ -341,16 +328,13 @@ class TestGenerateMood:
                         write_to_spotify=MagicMock(return_value=mock_playlist),
                     )
                 ),
-                "Candidate": Candidate,  # use real class
+                "top_track_names": MagicMock(return_value=[]),
                 "deduplicate_candidates": lambda c: c,
                 "rank_artists": lambda cands, prof, limit: [(c, 0.9, {}) for c in cands[:limit]],
             }
             mock_import.return_value = mods
             result = spotify_curator_generate_mood(mood="calming", n_artists=3)
         assert result["success"] is True
-        assert result["mood"] == "calming"
-        assert "open.spotify.com/playlist/pl-123" in result["playlist_url"]
-        assert "A1" in result["artists"]
         assert result["mood"] == "calming"
         assert "open.spotify.com/playlist/pl-123" in result["playlist_url"]
         assert "A1" in result["artists"]
@@ -554,7 +538,7 @@ def test_lazy_import_helper_provides_every_module_the_tools_use():
 
 
 def test_tool_errors_redact_credentials_from_details_and_logs(caplog):
-    """Issue #23: a failing Last.fm URL must not leak api_key into tool output or logs."""
+    """Issue #23: a failing URL must not leak api_key into tool output or logs."""
     leaked = "TOOL_API_KEY_VALUE"
     caplog.set_level("ERROR")
     with patch(

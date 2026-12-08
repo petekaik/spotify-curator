@@ -26,12 +26,11 @@ from src.daemon.gift import render_gift
 from src.daemon.scheduler import CuratorScheduler, default_weekly_digest
 from src.daemon.workflow import run_weekly_digest
 from src.discovery.ranking import (
-    Candidate,
+    candidates_for_tag,
     deduplicate_candidates,
     rank_artists,
 )
-from src.discovery.sources.lastfm import LastfmClient
-from src.playlist.builder import PlaylistBuilder
+from src.playlist.builder import PlaylistBuilder, top_track_names
 from src.spotify.api_v2 import SpotifyAPIv2
 from src.spotify.auth import (
     get_current_user_id,
@@ -114,7 +113,7 @@ def init():
         env_path.write_text(sample.read_text())
     else:
         env_path.write_text(
-            """# Spotify Curator configuration\nSPOTIPY_CLIENT_ID=\nSPOTIPY_CLIENT_SECRET=\nLASTFM_API_KEY=\n"""
+            """# Spotify Curator configuration\nSPOTIPY_CLIENT_ID=\nSPOTIPY_CLIENT_SECRET=\nLISTENBRAINZ_TOKEN=\n"""
         )
     console.print(f"[green]✓ Created {env_path}[/green]")
 
@@ -235,33 +234,24 @@ def profile_show(
 # ────────────────────────────────────────────────────────────
 
 
-@discover_app.command("lastfm")
-def discover_lastfm(
+@discover_app.command("tag")
+def discover_tag(
     tag: str = typer.Option("indie rock", "--tag", "-t", help="Tag to search"),
-    period: str = typer.Option(
-        "6month", "--period", "-p", help="overall|7day|1month|3month|6month|12month"
-    ),
     limit: int = typer.Option(30, "--limit", "-l", help="Max results"),
     rank: bool = typer.Option(True, "--rank/--no-rank", help="Apply ranking algorithm"),
 ):
-    """Find emerging artists from Last.fm by tag."""
-    client = LastfmClient()
-    if not client._api_key:
-        console.print("[red]LASTFM_API_KEY not set in .env[/red]")
-        raise typer.Exit(code=1)
+    """Find emerging artists from ListenBrainz/MusicBrainz by tag."""
+    with console.status(f"Fetching '{tag}' artists from ListenBrainz and MusicBrainz..."):
+        candidates = candidates_for_tag(tag, limit=limit)
 
-    with console.status(f"Fetching top '{tag}' artists for {period}..."):
-        artists = client.tag_get_top_artists(tag, period=period, limit=limit)
-
-    if not artists:
+    if not candidates:
         console.print(f"[red]No artists found for tag '{tag}'[/red]")
         raise typer.Exit(code=1)
 
-    console.print(f"[green]Found {len(artists)} artists[/green]")
+    console.print(f"[green]Found {len(candidates)} artists[/green]")
 
-    if rank and artists:
+    if rank:
         profile = _load_profile_or_exit()
-        candidates = [Candidate.from_lastfm(a, source=f"lastfm:tag:{tag}") for a in artists]
         candidates = deduplicate_candidates(candidates)
 
         with console.status("Ranking against your profile..."):
@@ -280,14 +270,14 @@ def discover_lastfm(
                 str(i),
                 cand.name,
                 f"{score:.3f}",
-                f"{cand.lastfm_listeners:,}",
-                ", ".join(cand.lastfm_tags[:3]),
+                f"{cand.listeners:,}",
+                ", ".join(cand.tags[:3]),
             )
         console.print(table)
     else:
         # No ranking, just show raw list
-        for a in artists[:20]:
-            console.print(f"  {a.name}  ({a.listeners:,} listeners)")
+        for c in candidates[:20]:
+            console.print(f"  {c.name}  ({c.listeners:,} listeners)")
 
 
 @discover_app.command("listenbrainz")
@@ -316,8 +306,7 @@ def discover_listenbrainz(
 def playlist_create(
     name: str = typer.Argument(..., help="Playlist name"),
     description: str = typer.Option("", "--description", "-d", help="Playlist description"),
-    tag: str = typer.Option("indie rock", "--tag", "-t", help="Last.fm tag to search"),
-    period: str = typer.Option("6month", "--period", "-p", help="Last.fm time period"),
+    tag: str = typer.Option("indie rock", "--tag", "-t", help="Tag to search"),
     n_artists: int = typer.Option(30, "--n-artists", "-n", help="How many artists to consider"),
     tracks_per_artist: int = typer.Option(2, "--tracks", help="Tracks per artist"),
     public: bool = typer.Option(False, "--public/--private", help="Make playlist public"),
@@ -327,20 +316,14 @@ def playlist_create(
     api = _get_api()
     profile = _load_profile_or_exit()
 
-    # Step 1: Get candidates from Last.fm
-    lfm = LastfmClient()
-    if not lfm._api_key:
-        console.print("[red]LASTFM_API_KEY not set in .env[/red]")
-        raise typer.Exit(code=1)
+    # Step 1: Get candidates from ListenBrainz/MusicBrainz
+    with console.status(f"Fetching '{tag}' artists from ListenBrainz and MusicBrainz..."):
+        candidates = candidates_for_tag(tag, limit=n_artists * 2)
 
-    with console.status(f"Fetching Last.fm '{tag}' artists ({period})..."):
-        artists = lfm.tag_get_top_artists(tag, period=period, limit=n_artists * 2)
-
-    if not artists:
+    if not candidates:
         console.print(f"[red]No artists found for tag '{tag}'[/red]")
         raise typer.Exit(code=1)
 
-    candidates = [Candidate.from_lastfm(a, source=f"lastfm:tag:{tag}") for a in artists]
     candidates = deduplicate_candidates(candidates)
 
     # Step 2: Rank
@@ -350,7 +333,7 @@ def playlist_create(
     console.print(f"[green]Ranked {len(ranked)} candidates[/green]")
 
     # Step 3: Build playlist
-    builder = PlaylistBuilder(api, top_tracks=lfm.artist_top_tracks)
+    builder = PlaylistBuilder(api, top_tracks=top_track_names)
     with console.status("Resolving to Spotify IDs and fetching tracks..."):
         playlist = builder.build(
             ranked,

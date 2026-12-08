@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="550" viewBox="0 0 1280 550" role="img" aria-labelledby="t d">
-<title id="t">spotify-curator</title><desc id="d">A departure-board style ranking: small artists such as Slomosa (67,078 Last.fm listeners) rank above Queens of the Stone Age (3.9 million).</desc>
+<title id="t">spotify-curator</title><desc id="d">A departure-board style ranking: small artists such as Slomosa (67,078 listeners) rank above Queens of the Stone Age (3.9 million).</desc>
 <rect width="1280" height="550" rx="8" fill="#060d1a"/>
 <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
 <circle cx="66" cy="52" r="6" fill="#f7b828"><animate attributeName="opacity" values="1;.25;1" dur="2s" repeatCount="indefinite"/></circle>

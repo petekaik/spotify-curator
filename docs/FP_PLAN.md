@@ -21,7 +21,7 @@ Just like Clairvoyant-Optics project convention.
 |---|---|---|
 | FP-1 | OAuth auth | ✅ |
 | FP-2 | User profile builder | ✅ |
-| FP-3 | Discovery: Last.fm + ListenBrainz | ✅ |
+| FP-3 | Discovery: ListenBrainz + MusicBrainz (+ Deezer fallback) | ✅ |
 | FP-3b | MusicBrainz | ✅ |
 | FP-3c | Bandcamp | ⚠️ DEFERRED (no API) |
 | FP-3d | Reddit | ✅ |
@@ -35,16 +35,16 @@ Just like Clairvoyant-Optics project convention.
 | FP-11 | First-run tutorial | Open (`spotify-curator init` is a start) |
 | FP-12 | Ranker evaluation harness (`evals/`) | ✅ Gate in CI; found two issues below |
 
-**Total: 280/280 tests PASS**
+**Total: 300/300 tests PASS**
 
 ### Known issues (code review 2026-11-26)
 
-- **Track choice (fixed 2026-11-26):** Spotify returns no popularity on albums or tracks, and `GET /tracks?ids=` is 403 for this app (checked live). Tracks are now the artist's most-played songs on Last.fm (`artist.getTopTracks`), found with a Spotify track search filtered by artist ID; album tracks fill any gap.
-- **Genres (fixed 2026-11-26):** Spotify no longer returns artist genres for this app; profile genres and candidate tags now come from Last.fm `artist.getInfo` top tags (lowercased, cached).
+- **Track choice (fixed 2026-12-08):** Spotify returns no popularity on albums or tracks, and `GET /tracks?ids=` is 403 for this app (checked live). Tracks are now the artist's top songs from ListenBrainz (`popularity/top-recordings-for-artist`, with `LISTENBRAINZ_TOKEN`) or Deezer, found with a Spotify track search filtered by artist ID; album tracks fill any gap.
+- **Genres (fixed 2026-12-08):** Spotify no longer returns artist genres for this app; profile genres and candidate tags now come from MusicBrainz artist tags (lowercased, cached).
 - **`GET /me/library` returns 405:** the fallback to `/me/albums` works; the "NEW" endpoint call in `fetch.py` can go.
-- **Last.fm listeners (fixed 2026-11-26):** `tag.getTopArtists` results are enriched via `artist.getInfo`. Tag top lists are still dominated by big artists (all >50k listeners for "stoner rock"); better emerging sources (similar-artist expansion, deeper pages) are open.
+- **ListenBrainz listeners (fixed 2026-12-08):** `lb-radio/tags` results are mapped to artists via MusicBrainz and enriched with `popularity/artist` counts. The thresholds are on the ListenBrainz scale and still need tuning against real candidates.
 - **Known artists not excluded (eval 2026-11-26):** ranking never removes artists already in the profile, so 12 of the top 15 in the eval pool are ones the listener knows (`known_share` 0.80).
-- **Geo bonus has no effect (eval 2026-11-26):** `geo_bonus` 0.05 × matches/3 adds 0.017 for one tag, too little to change the top 15. Listed in `KNOWN_FAILING` in `evals/harness.py`.
+- **Geo bonus (fixed 2026-12-08):** `geo_bonus` now matches candidate MusicBrainz tags, and the eval check passes (`KNOWN_FAILING` is empty).
 - **Reports format (fixed 2026-11-27):** every digest run writes `DATA_DIR/reports/<run_id>/playlists.json` and `report.md`; `spotify_curator_get_reports` reads the same `playlists.json`.
 
 ### Runtime config
@@ -152,39 +152,39 @@ long_term:   0.2   # foundational taste
 
 ---
 
-## FP-3: Discovery — Last.fm + ListenBrainz
+## FP-3: Discovery — ListenBrainz + MusicBrainz (+ Deezer)
 
 **Goal:** Find emerging artists matching user profile.
 
-### Last.fm (primary)
-
-- `tag.getTopArtists(tag='indie rock', period='6month')` — top by recent scrobbles
-- Filter: listeners < 50,000 (emerging signal)
-- Cross-reference: `artist.getInfo` for full bio + scrobble count
-- Similarity: `artist.getSimilar(seed=user_top_artist)` for graph expansion
-
 ### ListenBrainz (primary)
 
-- `POST https://labs.api.listenbrainz.org/similar-artists/` with list of MBIDs
-- ML-derived scores (no Spotify popularity bias)
-- Requires user to have ListenBrainz account (optional, can be skipped)
-- Fallback: use just Last.fm if ListenBrainz unavailable
+- `GET /1/lb-radio/tags` — recordings in a tag's popularity band (keyless)
+- `POST /1/popularity/artist` — unique listeners and total listens per artist MBID
+- `GET /1/popularity/top-recordings-for-artist/<mbid>` — top tracks (needs `LISTENBRAINZ_TOKEN`)
+- `labs.api.listenbrainz.org/similar-artists` — optional ML similarity
+
+### MusicBrainz (primary for tags and mappings)
+
+- `tag:"..."` artist search fills candidates and supplies tags
+- `get_recording_by_id` maps tag-radio recordings to artists
+
+### Deezer (top-tracks fallback, keyless)
+
+- `search/artist` then `artist/{id}/top` when ListenBrainz top tracks are unavailable
 
 ### Sub-tasks
 
-1. `src/discovery/sources/lastfm.py` — Last.fm client (requires API key in .env)
-2. `src/discovery/sources/listenbrainz.py` — ListenBrainz Labs client
-3. `src/discovery/sources/__init__.py` — unified interface
-4. `tests/test_lastfm.py` — unit tests with vcrpy
-5. `tests/test_listenbrainz.py` — unit tests with vcrpy
+1. `src/discovery/sources/listenbrainz.py` — ListenBrainz client (token optional)
+2. `src/discovery/sources/musicbrainz.py` — MusicBrainz client (tags, recording→artist)
+3. `src/discovery/sources/deezer.py` — keyless top-tracks client
+4. `tests/test_listenbrainz.py`, `tests/test_musicbrainz.py`, `tests/test_deezer.py` — mocked-HTTP unit tests
 
 ### Acceptance criteria
 
-- [ ] `LastFmClient().get_top_artists_by_tag('indie rock', period='6month')` returns list
-- [ ] `ListenBrainzClient().get_similar_artists([mbid1, mbid2])` returns scored list
-- [ ] Both respect rate limits
-- [ ] Both handle 4xx/5xx with retry
-- [ ] Both have vcrpy cassettes for offline tests
+- [ ] `candidates_for_tag(tag)` returns ranked candidates from ListenBrainz + MusicBrainz
+- [ ] ListenBrainz top tracks work with a token and fall back to Deezer/Spotify without one
+- [ ] Both respect rate limits (MusicBrainz 1 req/s, retry on 503)
+- [ ] Tests use mocked HTTP only, no real calls
 
 ---
 

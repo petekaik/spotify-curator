@@ -1,7 +1,7 @@
 # spotify-curator
 
 <p align="center">
-  <img src="docs/assets/banner.svg" width="100%" alt="spotify-curator ranking stoner rock artists for a real profile: Slomosa, with 67,078 Last.fm listeners, ranks first; Queens of the Stone Age, with 3.9 million, ranks 13th.">
+  <img src="docs/assets/banner.svg" width="100%" alt="spotify-curator ranking stoner rock artists for a real profile: Slomosa, with 67,078 listeners, ranks first; Queens of the Stone Age, with 3.9 million, ranks 13th.">
 </p>
 
 <p align="center">
@@ -26,8 +26,9 @@ it for "this week's calming picks".
 ```mermaid
 flowchart LR
     S["Your Spotify<br/>top artists + tracks"] --> P["Taste profile<br/>artists + genres"]
-    D["Last.fm<br/>tag charts"] --> C["Candidates"]
-    X["ListenBrainz · MusicBrainz · Reddit<br/>built and tested, not wired in yet"] -.-> C
+    D["ListenBrainz<br/>tag radio"] --> C["Candidates"]
+    M["MusicBrainz<br/>tags + artist data"] --> C
+    X["Deezer top tracks · Reddit<br/>optional / not wired"] -.-> C
     P --> K{"Rank"}
     C --> K
     K --> T["Match on Spotify<br/>2 tracks each"]
@@ -36,25 +37,26 @@ flowchart LR
 
 1. **Profile.** Your top artists and tracks for the last 4 weeks, 6 months and all time are
    blended (50/30/20) into artist and genre weights. Spotify no longer returns artist genres, so
-   genres come from each artist's top Last.fm tags.
-2. **Discover.** Candidates come from Last.fm tag charts, enriched with listener counts and tags.
-   ListenBrainz, MusicBrainz and Reddit clients exist and are tested, but not yet wired into
-   playlist creation.
+   genres come from each artist's top MusicBrainz tags.
+2. **Discover.** Candidates come from ListenBrainz tag radio and MusicBrainz tag search, enriched
+   with ListenBrainz listener counts and MusicBrainz tags. Deezer supplies top tracks when no
+   ListenBrainz token is set; a Reddit client also exists but is not wired into discovery.
 3. **Rank.** The score rewards genre overlap with your profile and a small audience
-   (log-scaled Last.fm listeners), and penalises artists above 50,000 listeners.
-4. **Build.** Each candidate is matched to a Spotify artist by exact name, its two most-played
-   songs on Last.fm are found on Spotify,
-   and the playlist is shuffled so the same artist never plays twice in a row.
+   (log-scaled ListenBrainz listeners), and penalises artists above 1,250 listeners. The
+   thresholds are on the ListenBrainz scale and need tuning against real candidates.
+4. **Build.** Each candidate is matched to a Spotify artist by exact name, its top songs from
+   ListenBrainz (with a token) or Deezer are found on Spotify, and the playlist is shuffled so the
+   same artist never plays twice in a row. The artist's album tracks fill any gap.
 
 ## Quick start
 
 ```bash
 git clone https://github.com/petekaik/spotify-curator.git && cd spotify-curator
 python3 -m pip install -e ".[dev]"
-spotify-curator init          # writes .env: add your Spotify app and Last.fm keys
+spotify-curator init          # writes .env: add your Spotify app (ListenBrainz token optional)
 spotify-curator auth          # one-time OAuth in the browser
 spotify-curator profile build
-spotify-curator discover lastfm --tag "stoner rock"
+spotify-curator discover tag --tag "stoner rock"
 spotify-curator playlist create "Fresh finds" --tag "stoner rock" --dry-run
 ```
 
@@ -71,9 +73,9 @@ Tuning is saved in `$SPOTIFY_CURATOR_HOME/tuning.json` and applies to every late
 
 | Tool | Does | Writes |
 |---|---|---|
-| `get_status` | Auth, profile age, Last.fm config | |
+| `get_status` | Auth, profile age, ListenBrainz token status | |
 | `refresh_profile` | Rebuild the taste profile from Spotify | local profile |
-| `discover` | Rank emerging artists for a Last.fm tag | |
+| `discover` | Rank emerging artists for a tag | |
 | `create_mood_playlist` | One mood playlist; `dry_run` previews | Spotify |
 | `create_weekly_playlists` | All six moods | Spotify |
 | `get_reports` | Past runs and playlist URLs | |
@@ -102,7 +104,7 @@ header `Authorization: Bearer <token>`. HTTP refuses to listen beyond localhost 
 |---|---|---|
 | `SPOTIPY_CLIENT_ID`, `SPOTIPY_CLIENT_SECRET` | Spotify ([create an app](https://developer.spotify.com/dashboard)) | none |
 | `SPOTIPY_REDIRECT_URI` | Must match a redirect URI registered on the app | `http://127.0.0.1:43827/spotify/callback` |
-| `LASTFM_API_KEY` | Discovery and genres ([get a key](https://www.last.fm/api/account/create)) | none |
+| `LISTENBRAINZ_TOKEN` | Optional: ListenBrainz top tracks ([get a token](https://listenbrainz.org/settings/)); without it Deezer, then Spotify albums, supply tracks | none |
 | `SPOTIFY_CURATOR_HOME` | Profile, caches, token, reports | `~/.spotify-curator` |
 | `SPOTIPY_CACHE_PATH` | Token file location (Docker mounts it read-only) | `$SPOTIFY_CURATOR_HOME/.cache` |
 | `SPOTIPY_OPEN_BROWSER` | Set `false` on headless hosts | `true` |
@@ -118,11 +120,11 @@ Checked end to end against a real Spotify account on 2026-11-26.
 | Area | State |
 |---|---|
 | CLI: profile → discover → rank → playlist | ✅ Works live: 30-track private playlist, 15 of 15 artists found on Spotify |
-| Profile genres from Last.fm tags | ✅ Works live: 144 genres from 127 artists |
+| Profile genres from MusicBrainz tags | ✅ Unit-tested; live API checked |
 | Docker image with Hermes Agent skill (8 tools) | ✅ Builds and imports in CI · ✅ Image deployed on my own machine since 2026-11-30, runs the weekly gift script · ⏳ skill tools not yet called by a live agent |
 | Weekly gift (Hermes cron) | ✅ Test run on 2026-11-30 built 6 playlists and the message reached Discord · ⏳ scheduled Sundays 09:00 Europe/Helsinki, first scheduled run 2026-12-06 |
-| ListenBrainz, MusicBrainz, Reddit sources | ✅ Unit-tested · ⏳ not used by `playlist create` yet |
-| Track choice | ✅ Works live: each artist's most-played songs on Last.fm, matched on Spotify by artist ID |
+| ListenBrainz + MusicBrainz discovery, Reddit | ✅ ListenBrainz and MusicBrainz are used by `discover`/`playlist create` · ✅ Reddit client unit-tested, not wired in |
+| Track choice | ✅ Top songs from ListenBrainz (with token) or Deezer, matched on Spotify by artist ID; Spotify album tracks fill any gap |
 | MCP server: 8 tools, stdio and HTTP, persistent tuning | ✅ Checked with a real MCP client over stdio and HTTP |
 | Weekly digest (FP-9) | ✅ `spotify-curator digest run` builds a playlist per mood. The live schedule is the Hermes cron above; `digest schedule` (Sundays 20:00) also exists but is not deployed, and running both would create two sets of playlists |
 | Web UI (FP-8) | 📋 Planned |
@@ -157,7 +159,7 @@ flowchart LR
 | **Requirements** | [Feature issue form](.github/ISSUE_TEMPLATE/feature.yml) with user story, testable acceptance criteria and WSJF score (business value ÷ time) → [FP backlog](docs/FP_PLAN.md) |
 | **Design** | [Architecture](docs/ARCHITECTURE.md), design notes per FP; agent rules in [CLAUDE.md](CLAUDE.md) |
 | **Development** | Test first; tests never call real APIs (mocks and [vcrpy](https://vcrpy.readthedocs.io) cassettes); `pre-commit` runs ruff and a secret scan |
-| **QA** | [CI](.github/workflows/ci.yml): ruff lint and format, the full test suite on Python 3.12 and 3.13, coverage gate 80% (84% today), live end-to-end check before release |
+| **QA** | [CI](.github/workflows/ci.yml): ruff lint and format, the full test suite on Python 3.12 and 3.13, coverage gate 80% (86% today), live end-to-end check before release |
 | **Evaluation** | [Ranker harness](evals/REPORT.md): the real ranker on frozen real data, four quality metrics gated against a baseline, and checks that each tuning knob does what it claims |
 | **Review** | Every PR is reviewed and merged by a separate AI reviewer agent, or sent back with reasons; the [PR template](.github/PULL_REQUEST_TEMPLATE.md) records what the agent did and what a human decided; [Claude Code](.github/workflows/claude.yml) on demand: `@claude review` on a PR, or `@claude` in an issue to delegate work (Haiku, to keep usage low) |
 | **Security** | [CodeQL](.github/workflows/codeql.yml) weekly and on PRs, [Dependabot](.github/dependabot.yml) for pip, Actions and the Docker base image, no secrets in git |
@@ -178,8 +180,8 @@ new endpoints directly.
 
 | Change | What this project does |
 |---|---|
-| `artist.popularity` and `artist.genres` gone | Popularity from Last.fm listener counts; genres from Last.fm top tags |
-| `GET /artists/{id}/top-tracks` removed | Last.fm play counts pick the artist's best-known songs; Spotify search finds them by artist ID, and the artist's album tracks fill any gap |
+| `artist.popularity` and `artist.genres` gone | Listener counts from ListenBrainz; genres from MusicBrainz tags |
+| `GET /artists/{id}/top-tracks` removed | Top songs from ListenBrainz (with token) or Deezer; Spotify search finds them by artist ID, and the artist's album tracks fill any gap |
 | Search `limit` capped at 10 | Searches 5 results and keeps the exact name match |
 | New `POST /playlists/{id}/items`, `PUT /me/library` | Used directly, with the JSON body sent as `payload=` |
 
@@ -189,7 +191,7 @@ new endpoints directly.
 src/
   spotify/        OAuth and the Feb 2026 API wrapper
   analyzer/       taste profile, weights, Parquet cache
-  discovery/      Last.fm, ListenBrainz, MusicBrainz, Reddit + ranking
+  discovery/      ListenBrainz, MusicBrainz, Deezer, Reddit + ranking
   playlist/       resolve, pick tracks, shuffle, write
   cli/            Typer CLI
   hermes_skill/   the same pipeline as 8 agent tools
