@@ -313,6 +313,29 @@ class TestConfigValidation:
         with pytest.raises(ValueError, match="mainstream_penalty"):
             c.validate()
 
+    @pytest.mark.parametrize("count", [0, 3, 10])
+    def test_style_count_in_range_valid(self, count):
+        TuningConfig(style_count=count).validate()  # 0 disables styles, 10 is the cap
+
+    @pytest.mark.parametrize("count", [-1, 11])
+    def test_style_count_out_of_range_raises(self, count):
+        with pytest.raises(ValueError, match="style_count"):
+            TuningConfig(style_count=count).validate()
+
+    def test_style_count_saved_and_loaded(self, tmp_path):
+        from src.discovery.ranking import load_tuning, update_tuning
+
+        path = tmp_path / "t.json"
+        update_tuning({"style_count": 5}, path)
+        assert load_tuning(path).style_count == 5
+
+    def test_update_rejects_out_of_range_style_count(self, tmp_path):
+        from src.discovery.ranking import update_tuning
+
+        with pytest.raises(ValueError):
+            update_tuning({"style_count": 20}, tmp_path / "t.json")
+        assert not (tmp_path / "t.json").exists()
+
 
 class TestRankArtists:
     def test_orders_by_score(

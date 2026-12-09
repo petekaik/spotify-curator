@@ -42,6 +42,27 @@ class TestRenderGift:
             block = f"{MOOD_EMOJI[mood]} {mood.title()}\n{names}\nhttps://open.spotify.com/playlist/{mood}"
             assert block in text
 
+    def test_styles_render_under_their_own_heading(self):
+        """Issue #27: style playlists get a generic heading, not an emoji or a blank line."""
+        run = _run(
+            [
+                _playlist("cheerful"),
+                {
+                    "style": "post-rock",
+                    "name": "Weekly Post-Rock",
+                    "url": "https://open.spotify.com/playlist/pr",
+                    "n_tracks": 10,
+                    "artists": ["Slint", "Tortoise"],
+                },
+            ]
+        )
+        text = render_gift(run)
+
+        assert "♪ Post-Rock" in text
+        assert "Slint, Tortoise" in text
+        assert "https://open.spotify.com/playlist/pr" in text
+        assert "Two new mixes" in text
+
     def test_failed_moods_are_left_out_without_mention(self):
         """Criterion 2."""
         playlists = [_playlist(m) for m in ("cheerful", "calming", "stimulating", "energetic")]

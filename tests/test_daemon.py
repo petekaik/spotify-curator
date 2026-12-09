@@ -321,6 +321,79 @@ class TestWeeklyDigestWorkflow:
         assert len(meta["playlists"]) == 5
         assert any("listenbrainz exploded" in w for w in result["warnings"])
 
+    def test_digest_builds_styles_after_moods(self, tmp_path):
+        """Issue #27: picked style tags each get a playlist, under a 'style' key."""
+
+        def fake_style(style, dry_run=False):
+            return {
+                "success": True,
+                "style": style,
+                "playlist_name": f"Weekly {style.title()}",
+                "playlist_url": None if dry_run else f"https://open.spotify.com/playlist/{style}",
+                "tracks_count": 2,
+                "artists": [f"{style} artist"],
+            }
+
+        with (
+            patch(
+                "src.daemon.workflow.spotify_curator_pick_style_tags",
+                return_value=["post-rock", "shoegaze"],
+            ),
+            patch(
+                "src.daemon.workflow.spotify_curator_generate_style",
+                side_effect=fake_style,
+            ),
+            patch(
+                "src.daemon.workflow.spotify_curator_generate_mood",
+                side_effect=_mood_result,
+            ),
+        ):
+            result = run_weekly_digest(report_dir=tmp_path, dry_run=True)
+
+        meta = _read_meta(tmp_path, result)
+        styles = [p["style"] for p in meta["playlists"] if "style" in p]
+        assert styles == ["post-rock", "shoegaze"]
+        assert result["expected_playlists"] == len(VALID_MOODS) + 2
+        assert result["playlists_generated"] == len(VALID_MOODS) + 2
+        assert result["ok"] is True
+
+    def test_a_failing_style_warns_but_keeps_the_run_going(self, tmp_path):
+        """A style that errors is a warning, like a failing mood."""
+
+        def fake_style(style, dry_run=False):
+            if style == "shoegaze":
+                return {"error": "no_artists_found", "details": "none"}
+            return {
+                "success": True,
+                "style": style,
+                "playlist_name": "Weekly Post-Rock",
+                "playlist_url": None,
+                "tracks_count": 1,
+                "artists": [],
+            }
+
+        with (
+            patch(
+                "src.daemon.workflow.spotify_curator_pick_style_tags",
+                return_value=["post-rock", "shoegaze"],
+            ),
+            patch(
+                "src.daemon.workflow.spotify_curator_generate_style",
+                side_effect=fake_style,
+            ),
+            patch(
+                "src.daemon.workflow.spotify_curator_generate_mood",
+                side_effect=_mood_result,
+            ),
+        ):
+            result = run_weekly_digest(report_dir=tmp_path, dry_run=True)
+
+        meta = _read_meta(tmp_path, result)
+        assert [p["style"] for p in meta["playlists"] if "style" in p] == ["post-rock"]
+        assert any("style shoegaze" in w.lower() for w in result["warnings"])
+        assert result["expected_playlists"] == len(VALID_MOODS) + 2
+        assert result["ok"] is False
+
     def test_failing_refresh_falls_back_to_cached_profile(self, tmp_path):
         """Criterion 4: refresh failure warns, still runs, never raises."""
         with (
