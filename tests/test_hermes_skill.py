@@ -15,10 +15,13 @@ from src.discovery.ranking import TuningConfig
 from src.hermes_skill.tools import (
     TOOL_REGISTRY,
     VALID_MOODS,
+    _pick_style_tags,
     spotify_curator_discover,
     spotify_curator_generate_mood,
+    spotify_curator_generate_style,
     spotify_curator_generate_weekly,
     spotify_curator_get_reports,
+    spotify_curator_pick_style_tags,
     spotify_curator_refresh_profile,
     spotify_curator_status,
 )
@@ -338,6 +341,110 @@ class TestGenerateMood:
         assert result["mood"] == "calming"
         assert "open.spotify.com/playlist/pl-123" in result["playlist_url"]
         assert "A1" in result["artists"]
+
+
+# ────────────────────────────────────────────────────────────
+# Tool 4b: style playlists (issue #27)
+# ────────────────────────────────────────────────────────────
+
+
+def _profile(genre_weights):
+    from datetime import datetime
+
+    from src.analyzer.types import UserProfile
+
+    return UserProfile(user_id="u1", updated_at=datetime.now(), genre_weights=genre_weights)
+
+
+class TestPickStyleTags:
+    def test_excludes_mood_tags_stoplist_and_decades(self):
+        profile = _profile(
+            {
+                "post-rock": 0.30,
+                "indie pop": 0.25,  # cheerful's mood tag -> excluded
+                "finnish": 0.20,  # nationality -> excluded
+                "90s": 0.15,  # decade -> excluded
+                "seen live": 0.10,  # noise -> excluded
+                "shoegaze": 0.10,
+                "ambient": 0.10,  # calming's mood tag -> excluded
+            }
+        )
+        picked = _pick_style_tags(profile, TuningConfig().mood_tags, 5)
+        assert picked == ["post-rock", "shoegaze"]
+
+    def test_no_profile_returns_empty(self):
+        with patch("src.hermes_skill.tools._import_spotify_curator") as mock_import:
+            mock_import.return_value = {
+                "profile_exists": lambda p: False,
+                "PROFILE_PATH": "/tmp",
+            }
+            assert spotify_curator_pick_style_tags() == []
+
+    def test_style_count_zero_picks_none(self):
+        with patch("src.hermes_skill.tools._import_spotify_curator") as mock_import:
+            mock_import.return_value = {
+                "profile_exists": lambda p: True,
+                "PROFILE_PATH": "/tmp",
+                "load_profile": lambda p: _profile({"post-rock": 1.0}),
+                "load_tuning": lambda: TuningConfig(style_count=0),
+            }
+            assert spotify_curator_pick_style_tags() == []
+
+    def test_respects_count(self):
+        with patch("src.hermes_skill.tools._import_spotify_curator") as mock_import:
+            mock_import.return_value = {
+                "profile_exists": lambda p: True,
+                "PROFILE_PATH": "/tmp",
+                "load_profile": lambda p: _profile(
+                    {"post-rock": 0.4, "shoegaze": 0.3, "ambient": 0.2, "jazz": 0.1}
+                ),
+                "load_tuning": lambda: TuningConfig(style_count=3),
+            }
+            # "ambient" is a mood tag, so only post-rock, shoegaze, jazz qualify.
+            assert spotify_curator_pick_style_tags(count=2) == ["post-rock", "shoegaze"]
+
+
+class TestGenerateStyle:
+    def test_builds_with_style_name_and_description(self):
+        from src.discovery.ranking import Candidate
+        from src.playlist.builder import BuiltPlaylist, PlaylistTrack
+
+        mock_playlist = BuiltPlaylist(
+            name="Test",
+            description="",
+            tracks=[PlaylistTrack(uri="spotify:track:1", name="T1", artist_name="A1")],
+            candidate_count=1,
+            total_artist_count=1,
+            spotify_playlist_id="pl-9",
+        )
+        builder_instance = MagicMock(
+            build=MagicMock(return_value=mock_playlist),
+            write_to_spotify=MagicMock(return_value=mock_playlist),
+        )
+        candidates = [Candidate(name="A1", listeners=1000, tags=["post-rock"], mbid="m1")]
+        with patch("src.hermes_skill.tools._import_spotify_curator") as mock_import:
+            mock_import.return_value = {
+                "is_authenticated": lambda: True,
+                "profile_exists": lambda p: True,
+                "load_profile": lambda p: _profile({"post-rock": 1.0}),
+                "PROFILE_PATH": "/tmp",
+                "candidates_for_tag": MagicMock(return_value=candidates),
+                "get_spotify_client": MagicMock(),
+                "load_tuning": TuningConfig,
+                "SpotifyAPIv2": MagicMock(),
+                "PlaylistBuilder": MagicMock(return_value=builder_instance),
+                "top_track_names": MagicMock(return_value=[]),
+                "deduplicate_candidates": lambda c: c,
+                "rank_artists": lambda cands, prof, limit: [(c, 0.9, {}) for c in cands[:limit]],
+            }
+            result = spotify_curator_generate_style("post-rock", n_artists=1)
+
+        assert result["success"] is True
+        assert result["style"] == "post-rock"
+        assert result["tag"] == "post-rock"
+        kwargs = builder_instance.build.call_args.kwargs
+        assert kwargs["name"].startswith("Weekly Post-Rock — ")
+        assert "post-rock" in kwargs["description"]
 
 
 # ────────────────────────────────────────────────────────────

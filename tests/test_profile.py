@@ -12,7 +12,6 @@ from src.analyzer.weights import (
     _position_weight,
     compute_artist_weights,
     compute_features_centroid,
-    compute_genre_weights,
 )
 
 # ────────────────────────────────────────────────────────────
@@ -161,13 +160,6 @@ class TestWeights:
         # artist0 appears in both short and medium → highest weight
         assert weights["artist0"] > weights["artist40"]
 
-    def test_compute_genre_weights_normalizes(self, sample_time_ranges):
-        artist_w = compute_artist_weights(sample_time_ranges)
-        genre_w = compute_genre_weights(sample_time_ranges, artist_w)
-        assert sum(genre_w.values()) == pytest.approx(1.0, abs=0.01)
-        # indie rock and dream pop should be present (top 10 artists)
-        assert "indie rock" in genre_w or "dream pop" in genre_w
-
     def test_features_centroid_with_data(self, sample_time_ranges):
         # Build fake features for some tracks
         features = {
@@ -286,7 +278,8 @@ class TestProfileBuilder:
         sp._get.side_effect = mock_get
 
         builder = ProfileBuilder(
-            api, musicbrainz=MagicMock(**{"get_tags_by_name.return_value": []})
+            api,
+            musicbrainz=MagicMock(**{"get_tags_by_name.return_value": ["indie rock", "dream pop"]}),
         )
         profile = builder.build(include_features=False)
 
@@ -358,24 +351,65 @@ class TestProfileBuilder:
         assert library_calls[0][1].get("type") == "album"
 
 
-class TestMusicBrainzGenreFallback:
-    def test_fills_missing_genres_from_musicbrainz(self):
+class TestMusicBrainzGenreWeights:
+    """Spotify dropped artist genres, so genre_weights come from weighted MusicBrainz tags."""
+
+    def test_weights_tags_by_artist_weight_and_lowercases(self):
         brainz = MagicMock()
-        brainz.get_tags_by_name.side_effect = lambda name: {"A": ["dream pop", "shoegaze"]}.get(
-            name, []
-        )
+        brainz.get_tags_by_name.side_effect = lambda name: {
+            "A": ["Dream Pop", "Shoegaze"],
+            "B": ["Jazz"],
+        }.get(name, [])
         tr = {
             "short_term": TimeRangeData(
                 "short_term",
                 0.5,
-                artists=[
-                    ArtistRef(id="1", name="A"),
-                    ArtistRef(id="2", name="B", genres=["jazz"]),
-                ],
+                artists=[ArtistRef(id="1", name="A"), ArtistRef(id="2", name="B")],
             )
         }
         builder = ProfileBuilder(MagicMock(), user_id="u", musicbrainz=brainz)
-        builder._fill_genres_from_musicbrainz(tr)
-        assert tr["short_term"].artists[0].genres == ["dream pop", "shoegaze"]
-        assert tr["short_term"].artists[1].genres == ["jazz"]  # Spotify genres kept
-        brainz.get_tags_by_name.assert_called_once_with("A")
+
+        weights = builder._genre_weights_from_musicbrainz(tr, {"1": 0.75, "2": 0.25})
+
+        # Each artist's weight is split across its tags, then normalised.
+        assert weights["dream pop"] == pytest.approx(0.75 / 1.75)
+        assert weights["shoegaze"] == pytest.approx(0.75 / 1.75)
+        assert weights["jazz"] == pytest.approx(0.25 / 1.75)
+        assert sum(weights.values()) == pytest.approx(1.0)
+
+    def test_failed_lookup_skips_that_artist_but_builds_the_rest(self):
+        brainz = MagicMock()
+
+        def fake_tags(name):
+            if name == "Boom":
+                raise RuntimeError("musicbrainz down")
+            return ["post-rock"]
+
+        brainz.get_tags_by_name.side_effect = fake_tags
+        tr = {
+            "short_term": TimeRangeData(
+                "short_term",
+                1.0,
+                artists=[ArtistRef(id="1", name="Boom"), ArtistRef(id="2", name="Good")],
+            )
+        }
+        builder = ProfileBuilder(MagicMock(), user_id="u", musicbrainz=brainz)
+
+        weights = builder._genre_weights_from_musicbrainz(tr, {"1": 0.5, "2": 0.5})
+
+        assert weights == {"post-rock": pytest.approx(1.0)}
+
+    def test_empty_artist_weights_returns_nothing(self):
+        builder = ProfileBuilder(MagicMock(), user_id="u", musicbrainz=MagicMock())
+        assert builder._genre_weights_from_musicbrainz({}, {}) == {}
+
+    def test_caps_lookups_to_top_artists(self):
+        brainz = MagicMock()
+        brainz.get_tags_by_name.return_value = ["x"]
+        artists = [ArtistRef(id=str(i), name=f"Artist {i}") for i in range(60)]
+        tr = {"short_term": TimeRangeData("short_term", 1.0, artists=artists)}
+        builder = ProfileBuilder(MagicMock(), user_id="u", musicbrainz=brainz)
+
+        builder._genre_weights_from_musicbrainz(tr, {str(i): 1.0 for i in range(60)})
+
+        assert brainz.get_tags_by_name.call_count == 50

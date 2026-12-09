@@ -16,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 from datetime import datetime
 
 from src.analyzer.cache import PROFILE_PATH, load_profile, save_profile
@@ -24,7 +25,6 @@ from src.analyzer.types import UserProfile
 from src.analyzer.weights import (
     compute_artist_weights,
     compute_features_centroid,
-    compute_genre_weights,
 )
 from src.spotify.api_v2 import SpotifyAPIv2
 
@@ -83,9 +83,8 @@ class ProfileBuilder:
             features_by_track_raw if isinstance(features_by_track_raw, dict) else {}
         )
 
-        self._fill_genres_from_musicbrainz(time_ranges)
         artist_weights = compute_artist_weights(time_ranges)
-        genre_weights = compute_genre_weights(time_ranges, artist_weights)
+        genre_weights = self._genre_weights_from_musicbrainz(time_ranges, artist_weights)
         centroid = compute_features_centroid(features_by_track, time_ranges, artist_weights)
 
         log.info("Fetching saved albums...")
@@ -113,29 +112,52 @@ class ProfileBuilder:
         )
         return profile
 
-    def _fill_genres_from_musicbrainz(self, time_ranges: dict) -> None:
-        """Spotify no longer returns artist genres for this app; use MusicBrainz tags instead.
+    def _genre_weights_from_musicbrainz(
+        self,
+        time_ranges: dict,
+        artist_weights: dict[str, float],
+        limit: int = 50,
+    ) -> dict[str, float]:
+        """Spotify no longer returns artist genres, so weight MusicBrainz tags instead.
 
-        One search request per artist (tags come back with the search result), cached on disk.
+        For the profile's top `limit` artists by weight, look up their MusicBrainz tags
+        (one cached, rate-limited search per artist) and add the artist's weight to each
+        lowercased tag. Normalised like the old Spotify-genre weights. A failed lookup
+        skips that artist; it never fails the profile build.
         """
-        missing = {a.name for td in time_ranges.values() for a in td.artists if not a.genres}
-        if not missing:
-            return
+        if not artist_weights:
+            return {}
+
+        names: dict[str, str] = {}
+        for td in time_ranges.values():
+            for a in td.artists:
+                names.setdefault(a.id, a.name)
+
         brainz = self._musicbrainz
         if brainz is None:
             from src.discovery.sources.musicbrainz import MusicBrainzClient
 
             brainz = MusicBrainzClient()
-        tags: dict[str, list[str]] = {}
-        for name in missing:
+
+        tag_weights: dict[str, float] = defaultdict(float)
+        top = sorted(artist_weights.items(), key=lambda kv: kv[1], reverse=True)[:limit]
+        for artist_id, weight in top:
+            name = names.get(artist_id)
+            if not name:
+                continue
             try:
-                tags[name] = brainz.get_tags_by_name(name)
+                tags = brainz.get_tags_by_name(name)
             except Exception as e:
                 log.debug(f"MusicBrainz tags failed for {name}: {e}")
-        for td in time_ranges.values():
-            for a in td.artists:
-                if not a.genres:
-                    a.genres = tags.get(a.name, [])
+                continue
+            for tag in tags:
+                if tag:
+                    tag_weights[tag.lower()] += weight
+
+        total = sum(tag_weights.values())
+        if total == 0:
+            return {}
+        return {tag: w / total for tag, w in tag_weights.items()}
 
     def save(self, profile: UserProfile, path=PROFILE_PATH) -> None:
         """Persist the profile to Parquet cache."""

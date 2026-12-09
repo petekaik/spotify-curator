@@ -126,7 +126,7 @@ Checked end to end against a real Spotify account on 2026-11-26.
 | ListenBrainz + MusicBrainz discovery, Reddit | ✅ ListenBrainz and MusicBrainz are used by `discover`/`playlist create` · ✅ Reddit client unit-tested, not wired in |
 | Track choice | ✅ Unit-tested: top songs from ListenBrainz (with token) or Deezer, matched on Spotify by artist ID, album tracks fill any gap · ✅ ListenBrainz and Deezer calls checked live · ⏳ end-to-end playlist run pending |
 | MCP server: 8 tools, stdio and HTTP, persistent tuning | ✅ Checked with a real MCP client over stdio and HTTP |
-| Weekly digest (FP-9) | ✅ `spotify-curator digest run` builds a playlist per mood. The live schedule is the Hermes cron above; `digest schedule` (Sundays 20:00) also exists but is not deployed, and running both would create two sets of playlists |
+| Weekly digest (FP-9) | ✅ `spotify-curator digest run` builds a playlist per mood, then `style_count` playlists (default 3) from your top profile styles. The live schedule is the Hermes cron above; `digest schedule` (Sundays 20:00) also exists but is not deployed, and running both would create two sets of playlists |
 | Web UI (FP-8) | 📋 Planned |
 
 ## How it's built

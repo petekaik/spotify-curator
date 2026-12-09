@@ -23,6 +23,8 @@ from src.hermes_skill.tools import (
     VALID_MOODS,
     _redact,
     spotify_curator_generate_mood,
+    spotify_curator_generate_style,
+    spotify_curator_pick_style_tags,
     spotify_curator_refresh_profile,
 )
 
@@ -78,8 +80,9 @@ class WeeklyReport:
                 ]
             )
             for pl in self.playlists:
+                label = pl.get("mood") or pl.get("style") or ""
                 lines.append(
-                    f"- **{pl['mood']}**: "
+                    f"- **{label}**: "
                     f"[Open in Spotify]({pl.get('url') or '#'}) — {pl.get('n_tracks', 0)} tracks"
                 )
             lines.append("")
@@ -144,6 +147,8 @@ def run_weekly_digest(
     log.info(f"Starting weekly digest run {run_id}")
     log.info(f"dry_run: {dry_run}")
 
+    style_tags: list[str] = []  # set inside the try; used for expected_playlists below
+
     try:
         # 1. Refresh the taste profile; fall back to the cached one on failure
         if not dry_run:
@@ -184,6 +189,33 @@ def run_weekly_digest(
                     "artists": result.get("artists", []),
                 }
             )
+        # 3. Build one playlist per style tag picked from the profile. A failing style
+        #    only adds a warning, like a failing mood.
+        style_tags = spotify_curator_pick_style_tags()
+        for style in style_tags:
+            try:
+                style_result = spotify_curator_generate_style(style, dry_run=dry_run)
+            except Exception as e:
+                report.warnings.append(_redact(f"Style {style} failed: {e}"))
+                continue
+            if "error" in style_result:
+                report.warnings.append(
+                    _redact(
+                        f"Style {style} failed: {style_result['error']} "
+                        f"({style_result.get('details', '')})"
+                    )
+                )
+                continue
+            report.playlists.append(
+                {
+                    "style": style,
+                    "name": style_result.get("playlist_name"),
+                    "url": style_result.get("playlist_url"),
+                    "n_tracks": style_result.get("tracks_count", 0),
+                    "artists": style_result.get("artists", []),
+                }
+            )
+
         report.playlists_generated = len(report.playlists)
         if report.playlists:
             report.sources.append("listenbrainz")
@@ -209,8 +241,9 @@ def run_weekly_digest(
         log.info(f"Report saved to {md_path}")
 
         result = {**report.to_dict(), "report_path": str(md_path)}
-        result["expected_playlists"] = len(VALID_MOODS)
-        result["ok"] = report.playlists_generated >= len(VALID_MOODS)
+        expected = len(VALID_MOODS) + len(style_tags)
+        result["expected_playlists"] = expected
+        result["ok"] = report.playlists_generated >= expected
         return result
 
     except Exception as e:
@@ -219,7 +252,7 @@ def run_weekly_digest(
         report.finished_at = datetime.now()
         report.duration_seconds = (report.finished_at - report.started_at).total_seconds()
         result = report.to_dict()
-        result["expected_playlists"] = len(VALID_MOODS)
+        result["expected_playlists"] = len(VALID_MOODS) + len(style_tags)
         result["ok"] = False
         return result
 

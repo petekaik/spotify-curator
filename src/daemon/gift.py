@@ -37,7 +37,14 @@ def render_gift(run: dict) -> str:
     blocks = []
     for playlist in playlists:
         mood = playlist.get("mood", "")
-        lines = [f"{MOOD_EMOJI.get(mood, '')} {mood.title()}".strip()]
+        style = playlist.get("style", "")
+        if mood:
+            heading = f"{MOOD_EMOJI.get(mood, '')} {mood.title()}".strip()
+        elif style:  # styles share one generic note instead of a per-mood emoji
+            heading = f"♪ {style.title()}"
+        else:
+            heading = ""
+        lines = [heading] if heading else []
         names = _artist_line(playlist.get("artists") or [])
         if names:
             lines.append(names)
@@ -53,14 +60,14 @@ def render_gift(run: dict) -> str:
     ]
 
     pairs = [
-        (artist, playlist.get("mood", ""))
+        (artist, playlist.get("mood") or playlist.get("style") or "")
         for playlist in playlists
         for artist in (playlist.get("artists") or [])
     ]
     if pairs:
         seed = str(run.get("id") or run.get("run_id") or "")
-        artist, mood = random.Random(seed).choice(pairs)
-        parts.append(f"Start here: {artist}, from your {mood.title()} mix.")
+        artist, label = random.Random(seed).choice(pairs)
+        parts.append(f"Start here: {artist}, from your {label.title()} mix.")
 
     parts.append("Enjoy the listening. 🎧")
     return "\n\n".join(parts)

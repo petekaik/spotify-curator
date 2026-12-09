@@ -6,6 +6,12 @@ matching section below as a GitHub release.
 
 ## [Unreleased]
 
+### Added
+- Style playlists: `style_count` in `tuning.json` (default 3; 0 disables, 0–10) builds one
+  playlist per top style tag from your own profile, skipping mood tags and non-style tags
+  (nationalities, decades, "seen live"). The weekly digest builds the moods and then the styles,
+  and the gift message renders styles under their own heading (issue #27).
+
 ### Fixed
 - `digest run` (and so `deploy/hermes/weekly_gift.sh`) exits non-zero with a `FAILED: generated
   N of M playlists` line when a non-dry run builds fewer playlists than moods, instead of
@@ -23,6 +29,10 @@ matching section below as a GitHub release.
   ranker eval keeps its Last.fm-scale snapshot and pins the old values. `LASTFM_API_KEY`
   is replaced by the optional `LISTENBRAINZ_TOKEN`, and `discover lastfm` is now `discover tag`
   (issue #23).
+- `UserProfile.genre_weights` are now built from MusicBrainz artist tags weighted by each artist's
+  weight (top 50 artists), lowercased and normalised, instead of the empty Spotify `genres`, so
+  `top_genres()` and genre matching work again. A failed MusicBrainz lookup skips that artist and
+  never fails the profile build (issue #27).
 
 ## [0.4.0] - 2026-12-04
 

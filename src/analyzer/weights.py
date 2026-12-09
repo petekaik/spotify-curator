@@ -74,39 +74,6 @@ def compute_artist_weights(
     return {k: v / total for k, v in raw.items()}
 
 
-def compute_genre_weights(
-    time_ranges: dict[str, TimeRangeData],
-    artist_weights: dict[str, float],
-) -> dict[str, float]:
-    """Compute genre weights based on the weighted artist set.
-
-    Each genre's weight = sum of its artists' weights.
-
-    Args:
-        time_ranges: dict mapping time_range → TimeRangeData
-        artist_weights: dict mapping artist_id → weight (output of compute_artist_weights)
-
-    Returns:
-        dict mapping genre → normalized weight (sums to ~1.0)
-    """
-    genre_raw: dict[str, float] = defaultdict(float)
-
-    # For each artist in each time range, look up its weight and add to its genres
-    for tr_key, tr_data in time_ranges.items():
-        if tr_key == "__features__":
-            continue
-        for artist in tr_data.artists:
-            w = artist_weights.get(artist.id, 0.0)
-            for genre in artist.genres:
-                genre_raw[genre] += w
-
-    # Normalize
-    total = sum(genre_raw.values())
-    if total == 0:
-        return {}
-    return {k: v / total for k, v in genre_raw.items()}
-
-
 def compute_features_centroid(
     features_by_track: dict[str, dict],
     time_ranges: dict[str, TimeRangeData],

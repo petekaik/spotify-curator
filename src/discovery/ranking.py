@@ -99,6 +99,9 @@ class TuningConfig:
     # Which tag seeds each mood playlist
     mood_tags: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_MOOD_TAGS))
 
+    # How many style playlists to build from the profile's own tags (0 disables them)
+    style_count: int = 3
+
     def validate(self) -> None:
         """Sanity check: ensure weights are in plausible range."""
         for name in (
@@ -133,6 +136,12 @@ class TuningConfig:
             raise ValueError(f"mood_tags must have exactly the moods {sorted(DEFAULT_MOOD_TAGS)}")
         if not all(isinstance(t, str) and t.strip() for t in self.mood_tags.values()):
             raise ValueError("mood_tags values must be non-empty tags")
+        if (
+            not isinstance(self.style_count, int)
+            or isinstance(self.style_count, bool)
+            or not (0 <= self.style_count <= 10)
+        ):
+            raise ValueError(f"style_count must be an int in [0, 10], got {self.style_count!r}")
 
 
 def load_tuning(path=None) -> TuningConfig:
