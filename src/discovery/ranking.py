@@ -136,7 +136,7 @@ class TuningConfig:
             raise ValueError(f"mood_tags must have exactly the moods {sorted(DEFAULT_MOOD_TAGS)}")
         if not all(isinstance(t, str) and t.strip() for t in self.mood_tags.values()):
             raise ValueError("mood_tags values must be non-empty tags")
-        if not isinstance(self.style_count, int) or not (0 <= self.style_count <= 10):
+        if not isinstance(self.style_count, int) or isinstance(self.style_count, bool) or not (0 <= self.style_count <= 10):
             raise ValueError(f"style_count must be an int in [0, 10], got {self.style_count!r}")
 
 

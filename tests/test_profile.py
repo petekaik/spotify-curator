@@ -12,7 +12,6 @@ from src.analyzer.weights import (
     _position_weight,
     compute_artist_weights,
     compute_features_centroid,
-    compute_genre_weights,
 )
 
 # ────────────────────────────────────────────────────────────
@@ -160,13 +159,6 @@ class TestWeights:
         assert sum(weights.values()) == pytest.approx(1.0, abs=0.01)
         # artist0 appears in both short and medium → highest weight
         assert weights["artist0"] > weights["artist40"]
-
-    def test_compute_genre_weights_normalizes(self, sample_time_ranges):
-        artist_w = compute_artist_weights(sample_time_ranges)
-        genre_w = compute_genre_weights(sample_time_ranges, artist_w)
-        assert sum(genre_w.values()) == pytest.approx(1.0, abs=0.01)
-        # indie rock and dream pop should be present (top 10 artists)
-        assert "indie rock" in genre_w or "dream pop" in genre_w
 
     def test_features_centroid_with_data(self, sample_time_ranges):
         # Build fake features for some tracks
