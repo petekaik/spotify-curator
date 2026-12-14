@@ -581,7 +581,12 @@ def candidates_for_tag(tag: str, limit: int = 30) -> list[Candidate]:
             break
 
     if len(found) < limit:
-        for artist in mb.search_artists_by_tag(tag, limit=limit):
+        try:
+            mb_artists = mb.search_artists_by_tag(tag, limit=limit)
+        except Exception as e:
+            log.warning(f"MusicBrainz tag search failed for {tag}: {e}")
+            mb_artists = []
+        for artist in mb_artists:
             if artist.mbid and artist.mbid not in found:
                 found[artist.mbid] = (artist.name, f"musicbrainz:tag:{tag}")
             if len(found) >= limit:
