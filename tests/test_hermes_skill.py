@@ -372,6 +372,18 @@ class TestPickStyleTags:
         picked = _pick_style_tags(profile, TuningConfig().mood_tags, 5)
         assert picked == ["post-rock", "shoegaze"]
 
+    def test_excludes_broad_rock_tag(self):
+        profile = _profile(
+            {
+                "rock": 0.40,
+                "stoner rock": 0.30,
+                "hard rock": 0.25,
+                "grunge": 0.20,
+            }
+        )
+        picked = _pick_style_tags(profile, TuningConfig().mood_tags, 3)
+        assert picked == ["stoner rock", "hard rock", "grunge"]
+
     def test_no_profile_returns_empty(self):
         with patch("src.hermes_skill.tools._import_spotify_curator") as mock_import:
             mock_import.return_value = {
