@@ -254,6 +254,7 @@ VALID_MOODS = tuple(DEFAULT_MOOD_TAGS)
 # LibraryThing-style noise. Mood tags are excluded separately (they seed the moods).
 STYLE_STOPLIST = frozenset(
     {
+        "rock",  # too broad: narrower styles (stoner rock, hard rock) already cover it (#29)
         "seen live",
         "favorites",
         "favorite",

@@ -21,6 +21,8 @@ matching section below as a GitHub release.
   leaks the API key (issue #23).
 
 ### Changed
+- Style playlists no longer use the broad `rock` tag; narrower tags such as `stoner rock` and
+  `hard rock` are picked instead, so a style playlist is not a catch-all for all rock (issue #29).
 - Discovery no longer uses Last.fm (its API now needs paid Pro). Candidates come from ListenBrainz
   tag radio plus MusicBrainz tag search, and profile genres from MusicBrainz tags. Top tracks come
   from ListenBrainz when `LISTENBRAINZ_TOKEN` is set, then Deezer, then Spotify album order.
