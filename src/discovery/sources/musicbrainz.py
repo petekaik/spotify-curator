@@ -312,8 +312,8 @@ class MusicBrainzClient:
         lifespan = raw.get("life-span") or {}
         begin = lifespan.get("begin")
         end = lifespan.get("end")
-        begin_year = int(begin[:4]) if begin and len(begin) >= 4 else None
-        end_year = int(end[:4]) if end and len(end) >= 4 else None
+        begin_year = int(begin[:4]) if begin and begin[:4].isdigit() else None
+        end_year = int(end[:4]) if end and end[:4].isdigit() else None
 
         # Tags (user-submitted, with vote counts)
         tags_raw = raw.get("tag-list", []) or []

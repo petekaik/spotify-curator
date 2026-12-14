@@ -122,6 +122,11 @@ class TestParsing:
         assert parsed.begin_year is None
         assert parsed.end_year is None
 
+    def test_parse_handles_unknown_year(self):
+        client = MusicBrainzClient()
+        parsed = client._parse_artist({"id": "x", "name": "Y", "life-span": {"begin": "????"}})
+        assert parsed.begin_year is None
+
     def test_parse_handles_no_area(self):
         client = MusicBrainzClient()
         parsed = client._parse_artist({"id": "x", "name": "Y"})

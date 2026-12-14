@@ -306,6 +306,30 @@ class ListenBrainzClient:
                 out[mbid] = (artists[0]["name"], artists[0]["artist_mbid"])
         return out
 
+    def get_artist_tags(self, artist_mbids: list[str]) -> dict[str, tuple[list[str], list[str]]]:
+        """{artist MBID: (tags most-voted first, genre tags)} in one request (keyless).
+
+        ListenBrainz mirrors MusicBrainz tags; a tag with a genre_mbid is a genre.
+        Replaces one MusicBrainz artist lookup per candidate (1 req/s, often 503).
+        """
+        mbids = [m for m in artist_mbids if m]
+        if not mbids:
+            return {}
+        data = self._get(
+            "/metadata/artist/", {"artist_mbids": ",".join(mbids), "inc": "tag"}, base=API_BASE
+        )
+        out: dict[str, tuple[list[str], list[str]]] = {}
+        for artist in data:
+            raw = sorted(
+                ((artist.get("tag") or {}).get("artist") or []),
+                key=lambda t: t.get("count") or 0,
+                reverse=True,
+            )
+            tags = [t["tag"] for t in raw if t.get("tag")]
+            genres = [t["tag"] for t in raw if t.get("tag") and t.get("genre_mbid")]
+            out[artist.get("artist_mbid") or artist.get("mbid")] = (tags, genres)
+        return out
+
     def get_artist_popularity(self, mbids: list[str]) -> dict[str, dict[str, int]]:
         """ListenBrainz listen/user counts per artist MBID (keyless).
 

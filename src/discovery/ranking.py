@@ -592,19 +592,24 @@ def candidates_for_tag(tag: str, limit: int = 30) -> list[Candidate]:
     except Exception as e:
         log.warning(f"ListenBrainz popularity failed for {tag}: {e}")
         popularity = {}
+    try:
+        artist_tags = lb.get_artist_tags(list(found))
+    except Exception as e:
+        log.warning(f"ListenBrainz artist tags failed for {tag}: {e}")
+        artist_tags = {}
 
     candidates: list[Candidate] = []
     for mbid, (name, source) in list(found.items())[:limit]:
         stats = popularity.get(mbid, {})
-        info = mb.get_artist_by_mbid(mbid)
+        tags, genres = artist_tags.get(mbid, ([], []))
         candidates.append(
             Candidate(
                 name=name,
                 mbid=mbid,
                 listeners=stats.get("listeners", 0),
                 playcount=stats.get("playcount", 0),
-                genres=list(info.genres) if info else [],
-                tags=mb.get_top_tags(info, 8) if info else [],
+                genres=genres,
+                tags=tags[:8],
                 source=source,
             )
         )

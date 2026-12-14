@@ -337,6 +337,29 @@ class TestTagRadioAndPopularity:
             "inc": "artist",
         }
 
+    def test_artist_tags_one_request_sorted_with_genres(self, tmp_path):
+        client = _client(tmp_path)
+        client._session.get.return_value = _response(
+            [
+                {
+                    "artist_mbid": "a1",
+                    "tag": {
+                        "artist": [
+                            {"tag": "seen live", "count": 1},
+                            {"tag": "jazz", "count": 27, "genre_mbid": "g1"},
+                        ]
+                    },
+                },
+                {"artist_mbid": "a2", "tag": {}},
+            ]
+        )
+        assert client.get_artist_tags(["a1", "a2"]) == {
+            "a1": (["jazz", "seen live"], ["jazz"]),
+            "a2": ([], []),
+        }
+        assert client._session.get.call_count == 1
+        assert "artist_mbids=a1%2Ca2" in client._session.get.call_args.args[0]
+
     def test_artist_popularity_maps_counts(self, tmp_path):
         client = _client(tmp_path)
         client._session.post.return_value = _response(
