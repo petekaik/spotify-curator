@@ -142,11 +142,15 @@ class TestGetArtistByMbid:
             artist = client.get_artist_by_mbid("a74b1b7f-71a5-4011-9441-d0b5e4122711")
         assert artist.name == "Radiohead"
         assert artist.country == "United Kingdom"
-        # Verify it requested tags + genres includes
         mock_call.assert_called_once_with(
             "get_artist_by_id",
             "a74b1b7f-71a5-4011-9441-d0b5e4122711",
-            includes=["tags", "genres"],
+            includes=["tags"],
+        )
+        # Every include must be one musicbrainzngs accepts, or each lookup fails (#30).
+        import musicbrainzngs
+        assert set(mock_call.call_args.kwargs["includes"]) <= set(
+            musicbrainzngs.VALID_INCLUDES["artist"]
         )
 
     def test_empty_mbid_returns_none(self, tmp_path):

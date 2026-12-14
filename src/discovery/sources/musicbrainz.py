@@ -166,8 +166,9 @@ class MusicBrainzClient:
         if not mbid or not mbid.strip():
             return None
         try:
-            # mbid is positional, includes is keyword in musicbrainzngs API
-            result = self._call("get_artist_by_id", mbid, includes=["tags", "genres"])
+            # mbid is positional, includes is keyword in musicbrainzngs API.
+            # musicbrainzngs rejects "genres" (not in VALID_INCLUDES); tags carry the genres.
+            result = self._call("get_artist_by_id", mbid, includes=["tags"])
         except musicbrainzngs.ResponseError as e:
             log.warning(f"MusicBrainz get_artist_by_id({mbid}) failed: {e}")
             return None

@@ -13,6 +13,9 @@ matching section below as a GitHub release.
   and the gift message renders styles under their own heading (issue #27).
 
 ### Fixed
+- The weekly gift no longer times out: MusicBrainz artist lookups asked for `genres`, which
+  `musicbrainzngs` rejects, so every lookup failed, was never cached and was repeated for each
+  mood. Lookups now ask for `tags` only and are cached again (#30).
 - `digest run` (and so `deploy/hermes/weekly_gift.sh`) exits non-zero with a `FAILED: generated
   N of M playlists` line when a non-dry run builds fewer playlists than moods, instead of
   reporting success on an empty gift (issue #23).
