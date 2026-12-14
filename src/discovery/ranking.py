@@ -568,8 +568,13 @@ def candidates_for_tag(tag: str, limit: int = 30) -> list[Candidate]:
     except Exception as e:
         log.warning(f"ListenBrainz tag radio failed for {tag}: {e}")
         recording_ids = []
+    try:
+        recording_artists = lb.get_recording_artists(recording_ids)
+    except Exception as e:
+        log.warning(f"ListenBrainz recording metadata failed for {tag}: {e}")
+        recording_artists = {}
     for recording_mbid in recording_ids:
-        artist = mb.get_recording_artist(recording_mbid)
+        artist = recording_artists.get(recording_mbid)
         if artist and artist[1] not in found:
             found[artist[1]] = (artist[0], f"listenbrainz:tag:{tag}")
         if len(found) >= limit:

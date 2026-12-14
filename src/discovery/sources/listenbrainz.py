@@ -287,6 +287,25 @@ class ListenBrainzClient:
         )
         return [item["recording_mbid"] for item in data if item.get("recording_mbid")]
 
+    def get_recording_artists(self, recording_mbids: list[str]) -> dict[str, tuple[str, str]]:
+        """{recording MBID: (first artist name, artist MBID)} in one request (keyless).
+
+        Replaces one MusicBrainz lookup per recording (1 req/s) when turning
+        tag-radio recordings into artist candidates.
+        """
+        mbids = [m for m in recording_mbids if m]
+        if not mbids:
+            return {}
+        data = self._post(
+            "/metadata/recording/", {"recording_mbids": mbids, "inc": "artist"}, base=API_BASE
+        )
+        out: dict[str, tuple[str, str]] = {}
+        for mbid, meta in data.items():
+            artists = (meta.get("artist") or {}).get("artists") or []
+            if artists and artists[0].get("artist_mbid") and artists[0].get("name"):
+                out[mbid] = (artists[0]["name"], artists[0]["artist_mbid"])
+        return out
+
     def get_artist_popularity(self, mbids: list[str]) -> dict[str, dict[str, int]]:
         """ListenBrainz listen/user counts per artist MBID (keyless).
 

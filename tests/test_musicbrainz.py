@@ -404,29 +404,6 @@ class TestRetry:
 
 
 class TestDiscoveryHelpers:
-    def test_get_recording_artist_returns_name_and_mbid(self, tmp_path):
-        client = MusicBrainzClient(cache_dir=tmp_path)
-        response = {
-            "recording": {
-                "artist-credit": [
-                    {"artist": {"id": "artist-1", "name": "Low"}},
-                ]
-            }
-        }
-        with patch(
-            "src.discovery.sources.musicbrainz.musicbrainzngs.get_recording_by_id",
-            return_value=response,
-        ):
-            assert client.get_recording_artist("recording-1") == ("Low", "artist-1")
-
-    def test_get_recording_artist_returns_none_without_credits(self, tmp_path):
-        client = MusicBrainzClient(cache_dir=tmp_path)
-        with patch(
-            "src.discovery.sources.musicbrainz.musicbrainzngs.get_recording_by_id",
-            return_value={"recording": {}},
-        ):
-            assert client.get_recording_artist("recording-1") is None
-
     def test_get_tags_by_name_reads_tags_from_search_result(self, tmp_path):
         client = MusicBrainzClient(cache_dir=tmp_path)
         response = {

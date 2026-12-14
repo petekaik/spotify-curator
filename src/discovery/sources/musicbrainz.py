@@ -218,25 +218,6 @@ class MusicBrainzClient:
         results = self.search_artists_with_tags(f'artist:"{safe}"', limit=1)
         return self.get_top_tags(results[0], 10) if results else []
 
-    def get_recording_artist(self, recording_mbid: str) -> tuple[str, str] | None:
-        """(artist name, artist MBID) for a recording, or None.
-
-        Used to turn ListenBrainz tag-radio recordings into artist candidates.
-        """
-        if not recording_mbid:
-            return None
-        try:
-            result = self._call("get_recording_by_id", recording_mbid, includes=["artist-credits"])
-        except Exception as e:
-            log.warning(f"get_recording_artist({recording_mbid}) failed: {e}")
-            return None
-        credits = result.get("recording", {}).get("artist-credit", []) or []
-        for credit in credits:
-            artist = credit.get("artist") or {}
-            if artist.get("id") and artist.get("name"):
-                return artist["name"], artist["id"]
-        return None
-
     def search_artists_by_tag(
         self,
         tag: str,

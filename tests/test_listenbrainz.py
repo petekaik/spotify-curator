@@ -322,6 +322,21 @@ class TestTagRadioAndPopularity:
         assert "tag=sadcore" in url
         assert "count=7" in url
 
+    def test_recording_artists_one_batched_request(self, tmp_path):
+        client = _client(tmp_path)
+        client._session.post.return_value = _response(
+            {
+                "r1": {"artist": {"artists": [{"artist_mbid": "a1", "name": "Low"}]}},
+                "r2": {"artist": {"artists": []}},
+            }
+        )
+        assert client.get_recording_artists(["r1", "", "r2"]) == {"r1": ("Low", "a1")}
+        assert client._session.post.call_count == 1
+        assert client._session.post.call_args.kwargs["json"] == {
+            "recording_mbids": ["r1", "r2"],
+            "inc": "artist",
+        }
+
     def test_artist_popularity_maps_counts(self, tmp_path):
         client = _client(tmp_path)
         client._session.post.return_value = _response(

@@ -16,6 +16,9 @@ matching section below as a GitHub release.
 - The weekly gift no longer times out: MusicBrainz artist lookups asked for `genres`, which
   `musicbrainzngs` rejects, so every lookup failed, was never cached and was repeated for each
   mood. Lookups now ask for `tags` only and are cached again (#30).
+- Tag discovery resolves the artists of ListenBrainz tag-radio recordings with one batched
+  ListenBrainz metadata request instead of one MusicBrainz lookup per recording (~50 per tag at
+  1 req/s), which kept the gift run over its 600 s limit (#30).
 - `digest run` (and so `deploy/hermes/weekly_gift.sh`) exits non-zero with a `FAILED: generated
   N of M playlists` line when a non-dry run builds fewer playlists than moods, instead of
   reporting success on an empty gift (issue #23).
