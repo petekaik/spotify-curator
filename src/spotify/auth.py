@@ -15,9 +15,13 @@ import os
 import sys
 from pathlib import Path
 
+import requests
 import spotipy
+from spotipy.exceptions import SpotifyException
 from spotipy.oauth2 import SpotifyOAuth
+from spotipy.util import Retry
 
+from src import ratelimit
 from src.config import DATA_DIR
 
 # OAuth token cache. Container points SPOTIPY_CACHE_PATH at the host-made token (deploy/scripts/auth_on_host.sh).
@@ -87,6 +91,37 @@ def get_oauth() -> SpotifyOAuth:
     )
 
 
+class _RateLimitedSpotify(spotipy.Spotify):
+    """spotipy without its sleep on Retry-After: a 22 h 429 blocks Spotify instead of hanging the run."""
+
+    def _build_session(self):
+        super()._build_session()
+        # 5xx keep spotipy's short backoff; 429 and Retry-After are handled in _internal_call.
+        retry = Retry(
+            total=self.retries,
+            connect=None,
+            read=False,
+            allowed_methods=frozenset(["GET", "POST", "PUT", "DELETE"]),
+            status=self.status_retries,
+            backoff_factor=self.backoff_factor,
+            status_forcelist=(500, 502, 503, 504),
+            respect_retry_after_header=False,
+        )
+        adapter = requests.adapters.HTTPAdapter(max_retries=retry)
+        self._session.mount("https://", adapter)
+        self._session.mount("http://", adapter)
+
+    def _internal_call(self, method, url, payload, params):
+        ratelimit.check("spotify")
+        for attempt in range(3):
+            try:
+                return super()._internal_call(method, url, payload, dict(params))
+            except SpotifyException as e:
+                if e.http_status != 429 or attempt == 2:
+                    raise
+                ratelimit.wait_or_block("spotify", ratelimit.retry_after(e.headers, default=5))
+
+
 def get_spotify_client() -> spotipy.Spotify:
     """Get authenticated Spotify client.
 
@@ -97,7 +132,7 @@ def get_spotify_client() -> spotipy.Spotify:
         spotipy.Spotify: authenticated client
     """
     oauth = get_oauth()
-    return spotipy.Spotify(auth_manager=oauth)
+    return _RateLimitedSpotify(auth_manager=oauth)
 
 
 def is_authenticated() -> bool:

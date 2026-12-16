@@ -322,6 +322,44 @@ class TestTagRadioAndPopularity:
         assert "tag=sadcore" in url
         assert "count=7" in url
 
+    def test_recording_artists_one_batched_request(self, tmp_path):
+        client = _client(tmp_path)
+        client._session.post.return_value = _response(
+            {
+                "r1": {"artist": {"artists": [{"artist_mbid": "a1", "name": "Low"}]}},
+                "r2": {"artist": {"artists": []}},
+            }
+        )
+        assert client.get_recording_artists(["r1", "", "r2"]) == {"r1": ("Low", "a1")}
+        assert client._session.post.call_count == 1
+        assert client._session.post.call_args.kwargs["json"] == {
+            "recording_mbids": ["r1", "r2"],
+            "inc": "artist",
+        }
+
+    def test_artist_tags_one_request_sorted_with_genres(self, tmp_path):
+        client = _client(tmp_path)
+        client._session.get.return_value = _response(
+            [
+                {
+                    "artist_mbid": "a1",
+                    "tag": {
+                        "artist": [
+                            {"tag": "seen live", "count": 1},
+                            {"tag": "jazz", "count": 27, "genre_mbid": "g1"},
+                        ]
+                    },
+                },
+                {"artist_mbid": "a2", "tag": {}},
+            ]
+        )
+        assert client.get_artist_tags(["a1", "a2"]) == {
+            "a1": (["jazz", "seen live"], ["jazz"]),
+            "a2": ([], []),
+        }
+        assert client._session.get.call_count == 1
+        assert "artist_mbids=a1%2Ca2" in client._session.get.call_args.args[0]
+
     def test_artist_popularity_maps_counts(self, tmp_path):
         client = _client(tmp_path)
         client._session.post.return_value = _response(

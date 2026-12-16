@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 
 import requests
 
+from src import ratelimit
 from src.config import DATA_DIR
 
 log = logging.getLogger(__name__)
@@ -105,6 +106,18 @@ class ListenBrainzClient:
         except OSError as e:
             log.debug(f"Cache write failed: {e}")
 
+    def _request(self, method: str, url: str, **kwargs) -> dict:
+        """Throttled request; waits out a short 429/503, blocks ListenBrainz on a long one."""
+        ratelimit.check("listenbrainz")
+        for attempt in range(2):
+            self._throttle()
+            resp = getattr(self._session, method)(url, timeout=15, **kwargs)
+            if resp.status_code not in (429, 503) or attempt == 1:
+                break
+            ratelimit.wait_or_block("listenbrainz", ratelimit.retry_after(resp.headers))
+        resp.raise_for_status()
+        return resp.json()
+
     def _get(
         self,
         endpoint: str,
@@ -121,15 +134,12 @@ class ListenBrainzClient:
             log.debug(f"ListenBrainz cache hit: {endpoint}")
             return cached
 
-        self._throttle()
         url = f"{base}{endpoint}"
         if params:
             url += f"?{urlencode(params)}"
 
         log.debug(f"ListenBrainz GET {url}")
-        resp = self._session.get(url, timeout=15, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._request("get", url, headers=headers)
         self._save_cache(cache_key, data)
         return data
 
@@ -142,12 +152,9 @@ class ListenBrainzClient:
             log.debug(f"ListenBrainz cache hit: {endpoint}")
             return cached
 
-        self._throttle()
         url = f"{base}{endpoint}"
         log.debug(f"ListenBrainz POST {url} {body}")
-        resp = self._session.post(url, json=body, timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
+        data = self._request("post", url, json=body)
         self._save_cache(cache_key, data)
         return data
 
@@ -287,6 +294,49 @@ class ListenBrainzClient:
         )
         return [item["recording_mbid"] for item in data if item.get("recording_mbid")]
 
+    def get_recording_artists(self, recording_mbids: list[str]) -> dict[str, tuple[str, str]]:
+        """{recording MBID: (first artist name, artist MBID)} in one request (keyless).
+
+        Replaces one MusicBrainz lookup per recording (1 req/s) when turning
+        tag-radio recordings into artist candidates.
+        """
+        mbids = [m for m in recording_mbids if m]
+        if not mbids:
+            return {}
+        data = self._post(
+            "/metadata/recording/", {"recording_mbids": mbids, "inc": "artist"}, base=API_BASE
+        )
+        out: dict[str, tuple[str, str]] = {}
+        for mbid, meta in data.items():
+            artists = (meta.get("artist") or {}).get("artists") or []
+            if artists and artists[0].get("artist_mbid") and artists[0].get("name"):
+                out[mbid] = (artists[0]["name"], artists[0]["artist_mbid"])
+        return out
+
+    def get_artist_tags(self, artist_mbids: list[str]) -> dict[str, tuple[list[str], list[str]]]:
+        """{artist MBID: (tags most-voted first, genre tags)} in one request (keyless).
+
+        ListenBrainz mirrors MusicBrainz tags; a tag with a genre_mbid is a genre.
+        Replaces one MusicBrainz artist lookup per candidate (1 req/s, often 503).
+        """
+        mbids = [m for m in artist_mbids if m]
+        if not mbids:
+            return {}
+        data = self._get(
+            "/metadata/artist/", {"artist_mbids": ",".join(mbids), "inc": "tag"}, base=API_BASE
+        )
+        out: dict[str, tuple[list[str], list[str]]] = {}
+        for artist in data:
+            raw = sorted(
+                ((artist.get("tag") or {}).get("artist") or []),
+                key=lambda t: t.get("count") or 0,
+                reverse=True,
+            )
+            tags = [t["tag"] for t in raw if t.get("tag")]
+            genres = [t["tag"] for t in raw if t.get("tag") and t.get("genre_mbid")]
+            out[artist.get("artist_mbid") or artist.get("mbid")] = (tags, genres)
+        return out
+
     def get_artist_popularity(self, mbids: list[str]) -> dict[str, dict[str, int]]:
         """ListenBrainz listen/user counts per artist MBID (keyless).
 
@@ -320,7 +370,7 @@ class ListenBrainzClient:
                 base=API_BASE,
                 headers={"Authorization": f"Token {self._token}"},
             )
-        except requests.RequestException as e:
+        except (requests.RequestException, ratelimit.Blocked) as e:
             log.warning(f"ListenBrainz top recordings failed for {artist_mbid}: {e}")
             return []
         names = [item.get("recording_name") for item in data if item.get("recording_name")]

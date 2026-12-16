@@ -13,6 +13,18 @@ matching section below as a GitHub release.
   and the gift message renders styles under their own heading (issue #27).
 
 ### Fixed
+- The weekly gift no longer times out: MusicBrainz artist lookups asked for `genres`, which
+  `musicbrainzngs` rejects, so every lookup failed, was never cached and was repeated for each
+  mood. Lookups now ask for `tags` only and are cached again (#30).
+- The weekly gift finishes within its 600 s limit again: tag discovery gets the artists of
+  tag-radio recordings and the candidates' tags and genres from two batched ListenBrainz metadata
+  requests per tag, instead of up to ~80 MusicBrainz lookups per tag at 1 req/s (often answered
+  503) (#30).
+- A mood no longer fails when MusicBrainz gives an artist an unknown year (`????`) (#30).
+- A rate-limited API no longer hangs or hammers the run: a short `Retry-After` is waited out, a
+  long one (Spotify once answered 22 h) or a MusicBrainz/ListenBrainz 503 stops calls to that
+  source for the rest of the run with one warning, and `rate_limits.json` in the data folder keeps
+  the next run from calling it before the time has passed (#30).
 - `digest run` (and so `deploy/hermes/weekly_gift.sh`) exits non-zero with a `FAILED: generated
   N of M playlists` line when a non-dry run builds fewer playlists than moods, instead of
   reporting success on an empty gift (issue #23).

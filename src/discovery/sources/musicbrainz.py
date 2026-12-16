@@ -21,6 +21,7 @@ from pathlib import Path
 
 import musicbrainzngs
 
+from src import ratelimit
 from src.config import DATA_DIR
 
 log = logging.getLogger(__name__)
@@ -68,6 +69,8 @@ class MusicBrainzClient:
         """
         # Set User-Agent (MusicBrainz requires this)
         musicbrainzngs.set_useragent(*USER_AGENT)
+        # musicbrainzngs retries a 503 8 times over ~56 s; one retry, then _call blocks the source.
+        musicbrainzngs.musicbrainz._safe_read.__defaults__ = (None, 2, 2.0)
 
         self._cache_dir = cache_dir
         self._cache_ttl = cache_ttl_seconds
@@ -124,24 +127,20 @@ class MusicBrainzClient:
             log.debug(f"MusicBrainz cache hit: {method_name}")
             return cached
 
+        ratelimit.check("musicbrainz")
         self._throttle()
         method = getattr(musicbrainzngs, method_name)
         log.debug(f"MusicBrainz call: {method_name}(args={args}, kwargs={kwargs})")
-        # MusicBrainz answers 503 when it is busy; retry with backoff.
-        for attempt in range(3):
-            try:
-                result = method(*args, **kwargs)
-                break
-            except musicbrainzngs.WebServiceError as e:
-                # Only busy (503) and network errors are worth a retry; a 404 stays a 404.
-                busy = isinstance(e, musicbrainzngs.NetworkError) or (
-                    getattr(getattr(e, "cause", None), "code", None) == 503
-                )
-                if attempt == 2 or not busy:
-                    raise
-                delay = 2 * (attempt + 1)
-                log.warning(f"MusicBrainz {method_name} failed ({e}); retrying in {delay}s")
-                time.sleep(delay)
+        try:
+            result = method(*args, **kwargs)
+        except musicbrainzngs.WebServiceError as e:
+            # 503 is MusicBrainz's rate limit: stop calling it instead of retrying into it.
+            cause = getattr(e, "cause", None)
+            if getattr(cause, "code", None) in (429, 503):
+                raise ratelimit.block(
+                    "musicbrainz", ratelimit.retry_after(getattr(cause, "headers", None))
+                ) from e
+            raise
         # musicbrainzngs returns mbxml.Response or similar — convert to dict
         if hasattr(result, "to_dict"):
             result = result.to_dict()
@@ -166,8 +165,9 @@ class MusicBrainzClient:
         if not mbid or not mbid.strip():
             return None
         try:
-            # mbid is positional, includes is keyword in musicbrainzngs API
-            result = self._call("get_artist_by_id", mbid, includes=["tags", "genres"])
+            # mbid is positional, includes is keyword in musicbrainzngs API.
+            # musicbrainzngs rejects "genres" (not in VALID_INCLUDES); tags carry the genres.
+            result = self._call("get_artist_by_id", mbid, includes=["tags"])
         except musicbrainzngs.ResponseError as e:
             log.warning(f"MusicBrainz get_artist_by_id({mbid}) failed: {e}")
             return None
@@ -216,25 +216,6 @@ class MusicBrainzClient:
         safe = name.replace('"', " ")
         results = self.search_artists_with_tags(f'artist:"{safe}"', limit=1)
         return self.get_top_tags(results[0], 10) if results else []
-
-    def get_recording_artist(self, recording_mbid: str) -> tuple[str, str] | None:
-        """(artist name, artist MBID) for a recording, or None.
-
-        Used to turn ListenBrainz tag-radio recordings into artist candidates.
-        """
-        if not recording_mbid:
-            return None
-        try:
-            result = self._call("get_recording_by_id", recording_mbid, includes=["artist-credits"])
-        except Exception as e:
-            log.warning(f"get_recording_artist({recording_mbid}) failed: {e}")
-            return None
-        credits = result.get("recording", {}).get("artist-credit", []) or []
-        for credit in credits:
-            artist = credit.get("artist") or {}
-            if artist.get("id") and artist.get("name"):
-                return artist["name"], artist["id"]
-        return None
 
     def search_artists_by_tag(
         self,
@@ -330,8 +311,8 @@ class MusicBrainzClient:
         lifespan = raw.get("life-span") or {}
         begin = lifespan.get("begin")
         end = lifespan.get("end")
-        begin_year = int(begin[:4]) if begin and len(begin) >= 4 else None
-        end_year = int(end[:4]) if end and len(end) >= 4 else None
+        begin_year = int(begin[:4]) if begin and begin[:4].isdigit() else None
+        end_year = int(end[:4]) if end and end[:4].isdigit() else None
 
         # Tags (user-submitted, with vote counts)
         tags_raw = raw.get("tag-list", []) or []
