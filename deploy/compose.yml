@@ -7,7 +7,14 @@
 #     ├── .env          ─── env_file ───▶   container env
 #     ├── data/         ◀── bind ───▶       /opt/data (HERMES_HOME)
 #     ├── secrets/      ◀── bind:ro ──▶     /opt/secrets (Spotify tokens)
-#     └── scripts/      ◀── bind ───▶       /opt/project/scripts
+#     ├── scripts/      ◀── bind ───▶       /opt/project/scripts
+#     └── hermes/       ◀── bind:ro ──▶     /opt/project/deploy/hermes
+#
+#   Code (src/, skills/, docs/) is NOT bind-mounted: the container runs the
+#   snapshot baked into the image, so the stack on a host is the image tag,
+#   not whatever branch happens to be checked out there. Rebuild after
+#   pulling new code. For live code while developing, layer compose.dev.yml:
+#     docker compose -f compose.yml -f compose.dev.yml up -d
 #
 #   Spotify OAuth is a one-time flow that MUST happen on the host Mac
 #   (browser-based). Tokens are exported to ./secrets/ and mounted read-only
@@ -64,11 +71,8 @@ services:
       # This is the bridge between local-Mac OAuth flow and headless container
       - ./secrets:/opt/secrets:ro  # secretscan:ignore (mount path)
 
-      # Live project code — bind mount for dev iteration without rebuild
-      # (Dockerfile COPYs are also there for first-build; bind-mount wins at runtime)
-      - ../src:/opt/project/src
-      - ../skills:/opt/project/skills
-      - ../docs:/opt/project/docs
+      # Code comes from the image built by deploy/Dockerfile, not the host
+      # checkout. compose.dev.yml adds the code bind mounts back for dev.
       - ./scripts:/opt/project/scripts
       # Cron scripts only — keep .env and secrets out of the container
       - ./hermes:/opt/project/deploy/hermes:ro
@@ -126,7 +130,6 @@ services:
     volumes:
       - ./data:/opt/data
       - ./secrets:/opt/secrets:ro  # secretscan:ignore (mount path)
-      - ../src:/opt/project/src
     ports:
       - "127.0.0.1:8788:8788"   # remove "127.0.0.1:" to reach it from the LAN
     restart: unless-stopped

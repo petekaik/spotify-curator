@@ -33,10 +33,8 @@ deploy/
 └── scripts/      ◀── bind ───▶              /opt/project/scripts
                                                 (user scripts callable by agent)
 
-Project root (../) bind-mounted to /opt/project/
-  ├── src/       (live-edit during dev)
-  ├── skills/    (loaded by Hermes)
-  └── docs/
+Image (deploy/Dockerfile) → /opt/project/  (src/, skills/, docs/)
+  Built into the image and run as-is. Not mounted from the host.
 ```
 
 ## Key design decisions
@@ -48,9 +46,11 @@ Project root (../) bind-mounted to /opt/project/
    We do OAuth on the Mac (`scripts/auth_on_host.sh`), write the
    token cache to `secrets/`, and mount it read-only into the container.
    Container never opens a browser.
-3. **Bind mounts over COPY** — Dockerfile COPYs the code for first-build,
-   but bind mounts override at runtime. Live-edit Python on host, no
-   rebuild needed.
+3. **The image is the code** — `deploy/Dockerfile` COPYs `src/`, `skills/`
+   and `docs/` into `/opt/project`, and the default stack runs that snapshot,
+   so a host runs the built image and not whatever branch is checked out
+   there. Rebuild after pulling. For live code while developing, layer
+   `compose.dev.yml` (see below).
 4. **No isäntäkohtaisia polkuja** — everything goes through
    `$HERMES_HOME` and `SPOTIFY_CURATOR_HOME`. Same compose works
    on QNAP, Linux server, etc.
@@ -74,6 +74,29 @@ docker compose build
 docker compose up -d
 docker compose logs -f hermes-spotify-curator
 ```
+
+The containers run the code baked into the image, so after pulling new code
+rebuild and restart:
+
+```bash
+git pull
+docker compose build
+docker compose up -d
+```
+
+## Development with live code
+
+`compose.yml` alone runs the image snapshot. To have `src/`, `skills/` and
+`docs/` from the host checkout mounted over it (edits take effect on restart
+of the process, no rebuild), layer the override:
+
+```bash
+docker compose -f compose.yml -f compose.dev.yml up -d
+```
+
+`compose.dev.yml` only adds those three bind mounts back; everything else
+(data, secrets, scripts, hermes) comes from `compose.yml`. Never use the
+override on a host that should run a pinned, tested image.
 
 ## Talking to the container
 
