@@ -20,6 +20,7 @@ WORKDIR /opt/project
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY skills ./skills
+COPY docs ./docs
 RUN pip install --no-cache-dir -e ".[dev]"
 
 # Persistent Hermes home (config, sessions, skills, memories, logs)
@@ -30,8 +31,8 @@ ENV PYTHONDONTWRITEBYTECODE=1
 
 # Hermes data dir
 RUN mkdir -p /opt/data /opt/data/skills /opt/data/sessions /opt/data/logs /opt/data/memories
-# Mount point for spotify-curator project code (we already COPYed it,
-# but we also bind-mount at runtime for live editing)
+# spotify-curator code lives at /opt/project from the COPYs above; the default
+# compose stack runs this image as-is (compose.dev.yml bind-mounts live code)
 
 # Tools dir
 RUN mkdir -p /opt/project/scripts

@@ -1,0 +1,20 @@
+# Development override: bind-mount the host checkout over the image's code,
+# so edits to src/, skills/ and docs/ take effect without a rebuild.
+#
+# The default stack (compose.yml alone) runs the code baked into the image.
+# Use this one only while developing:
+#   docker compose -f compose.yml -f compose.dev.yml up -d
+#
+# Compose appends volumes to the base service's list, so the data, secrets,
+# scripts and hermes mounts from compose.yml stay in place.
+
+services:
+  hermes-spotify-curator:
+    volumes:
+      - ../src:/opt/project/src
+      - ../skills:/opt/project/skills
+      - ../docs:/opt/project/docs
+
+  mcp:
+    volumes:
+      - ../src:/opt/project/src

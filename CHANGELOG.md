@@ -47,6 +47,10 @@ matching section below as a GitHub release.
   weight (top 50 artists), lowercased and normalised, instead of the empty Spotify `genres`, so
   `top_genres()` and genre matching work again. A failed MusicBrainz lookup skips that artist and
   never fails the profile build (issue #27).
+- The deploy stack now runs the code baked into the image instead of bind-mounting `src/`, `skills/`
+  and `docs/` from the host checkout, so a host runs the image it built rather than whichever branch
+  is checked out there; `docker compose build` picks up new code.
+  `deploy/compose.dev.yml` restores the live code mounts for development (#30).
 
 ## [0.4.0] - 2026-12-04
 
