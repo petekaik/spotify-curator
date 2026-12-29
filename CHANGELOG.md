@@ -11,6 +11,8 @@ matching section below as a GitHub release.
   playlist per top style tag from your own profile, skipping mood tags and non-style tags
   (nationalities, decades, "seen live"). The weekly digest builds the moods and then the styles,
   and the gift message renders styles under their own heading (issue #27).
+- Optional `deploy/compose.syslog.yml` sends both containers' logs to a syslog server, so they survive
+  a rebuild. Without it nothing changes (petekaik/home-automation-renewal#53).
 
 ### Fixed
 - The weekly gift no longer times out: MusicBrainz artist lookups asked for `genres`, which

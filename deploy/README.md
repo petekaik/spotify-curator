@@ -98,6 +98,17 @@ docker compose -f compose.yml -f compose.dev.yml up -d
 (data, secrets, scripts, hermes) comes from `compose.yml`. Never use the
 override on a host that should run a pinned, tested image.
 
+## Logs to a syslog server
+
+By default Docker keeps the logs in local files. To send them to a syslog
+server, layer `compose.syslog.yml` and give it `SYSLOG_ADDRESS`:
+
+```bash
+SYSLOG_ADDRESS=udp://192.0.2.10:514 docker compose -f compose.yml -f compose.syslog.yml up -d
+```
+
+Use the same `-f` files on every later `up`, or the logs go back to local files.
+
 ## Talking to the container
 
 ```bash
