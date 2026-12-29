@@ -1,0 +1,19 @@
+# Send both containers' logs to a syslog server instead of local json files.
+# SYSLOG_ADDRESS, e.g. udp://192.0.2.10:514, comes from the environment or an env file:
+#   docker compose --env-file .env --env-file /path/to/logging.env \
+#     -f compose.yml -f compose.syslog.yml up -d
+#
+# UDP, so a container still starts when the log server is down. `docker compose logs` keeps working.
+
+x-syslog: &syslog
+  driver: syslog
+  options:
+    syslog-address: "${SYSLOG_ADDRESS:?set it to the syslog server, e.g. udp://192.0.2.10:514}"
+    tag: "{{.Name}}"
+
+services:
+  hermes-spotify-curator:
+    logging: *syslog
+
+  mcp:
+    logging: *syslog
